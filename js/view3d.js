@@ -200,7 +200,8 @@ export function create3D({ host, D, R, map }) {
       status.textContent = 'Mapa 3D carregado.';
       if (!hasSaved && c.scale == null && !c.offset && c.rot == null) setTimeout(() => autoAlign(true), 50);
     } catch (e) {
-      status.textContent = 'Sem modelo 3D em ' + file + ' — a usar o radar no chão.';
+      console.warn('3D: falha a carregar ' + file, e);
+      status.textContent = 'Não foi possível carregar ' + file + ' (' + String((e && e.message) || e).slice(0, 90) + ') — a usar o radar no chão.';
       radarFallback();
     }
   })();
