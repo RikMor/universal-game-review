@@ -32,8 +32,8 @@ async function demoParse(blob,say){
  const maxT=+h.playback_ticks||lastEv+640,step=16;
  const ticks=new Int32Array(Math.ceil(maxT/step)+1).map((_,i)=>i*step);
  say('A ler posições dos jogadores…');await _nx();
- const props=['X','Y','Z','health','team_num','name','steamid','active_weapon_name','inventory','armor_value','has_helmet','has_defuser','balance','yaw'];let rows;
- try{rows=_rows(DPM.parseTicks(b,props,ticks,null,false))}catch(e){rows=_rows(DPM.parseTicks(b,['X','Y','Z','health','team_num','name','steamid','yaw'],ticks,null,false))}
+ const props=['X','Y','Z','health','team_num','name','steamid','active_weapon_name','inventory','armor_value','has_helmet','has_defuser','balance','yaw','pitch'];let rows;
+ try{rows=_rows(DPM.parseTicks(b,props,ticks,null,false))}catch(e){try{rows=_rows(DPM.parseTicks(b,props.filter(k=>k!=='pitch'),ticks,null,false))}catch(e2){rows=_rows(DPM.parseTicks(b,['X','Y','Z','health','team_num','name','steamid','yaw'],ticks,null,false))}}
  const fr=new Map();
  for(const r of rows){if(r.X==null)continue;let f=fr.get(r.tick);if(!f)fr.set(r.tick,f=[]);f.push(r)}
  if(!fr.size)throw new Error('Sem dados de posição na demo (formato inesperado).');
@@ -89,7 +89,7 @@ function demoPlay(D,el,p){
     <div class="rowc"><button class="pri" id="nt">${IC.plus}Criar nota</button><button class="g solid" id="nvw">${IC.list}Ver notas <span class="cnt" id="nc">0</span></button></div>
    </div>
    <div class="sec"><div class="ph">Vista</div>
-    <div class="rowc"><div class="grp" id="zmg"><button class="g ic" id="zo" title="Menos zoom (ou roda do rato)">${IC.zout}</button><button class="g" id="zr" title="Repor zoom">1×</button><button class="g ic" id="zi" title="Mais zoom (ou roda do rato)">${IC.zin}</button></div><label class="g chk" title="Mostrar os nomes dos jogadores no mapa"><input type="checkbox" id="nn"${showN?' checked':''}>Nomes</label>${D.board?'':`<label class="g chk" title="Mostrar as utilidades lançadas pelos jogadores"><input type="checkbox" id="uu"${showU?' checked':''}>Utilidades</label><label class="g chk" title="Mostrar os tiros (rasto das armas)"><input type="checkbox" id="ts"${showS?' checked':''}>Tiros</label>`}<button class="g solid ic" id="fs" title="Ecrã inteiro">${IC.full}</button></div>
+    <div class="rowc"><div class="grp" id="zmg"><button class="g ic" id="zo" title="Menos zoom (ou roda do rato)">${IC.zout}</button><button class="g" id="zr" title="Repor zoom">1×</button><button class="g ic" id="zi" title="Mais zoom (ou roda do rato)">${IC.zin}</button></div><label class="g chk" title="Mostrar os nomes dos jogadores no mapa"><input type="checkbox" id="nn"${showN?' checked':''}>Nomes</label>${D.board?'':`<label class="g chk" title="Mostrar as utilidades lançadas pelos jogadores"><input type="checkbox" id="uu"${showU?' checked':''}>Utilidades</label><label class="g chk" title="Mostrar os tiros (rasto das armas)"><input type="checkbox" id="ts"${showS?' checked':''}>Tiros</label>`}${D.board?'':'<button class="g solid" id="v3" title="Ver a demo em 3D">3D</button>'}<button class="g solid ic" id="fs" title="Ecrã inteiro">${IC.full}</button></div>
    </div>
   </div>
  </div>
@@ -418,7 +418,15 @@ function demoPlay(D,el,p){
   else if(u.k==='flash'){ring(14+pg*26,'rgba(255,224,102,.45)','#ffe066',2);ic='⚡'}
   else{ring(14+pg*30,'rgba(255,107,107,.45)','#ff6b6b',2);ic='💥'}
   c.font='20px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#fff';c.fillText(ic,x,y+1);c.restore()}
- function loop(now){if(!document.body.contains(cv))return;if(play){i+=(now-last)/1000*4*spd;if(i>=N-1){i=N-1;play=false;$$('pp').textContent='▶'}}last=now;draw();requestAnimationFrame(loop)}
+ let v3=null,v3on=false;
+ const v3b=$$('v3');
+ if(v3b)v3b.onclick=async()=>{
+  const host=el.querySelector('.cvw');
+  if(!v3){v3b.disabled=true;try{const m=await import('./view3d.js');v3=m.create3D({host,D,R,map:D.map})}catch(e){v3b.disabled=false;return alert('Não foi possível iniciar a vista 3D: '+(e&&e.message||e))}v3b.disabled=false}
+  v3on=!v3on;v3b.classList.toggle('on',v3on);v3b.textContent=v3on?'2D':'3D';
+  if(v3on)v3.start();else v3.stop();
+ };
+ function loop(now){if(!document.body.contains(cv)){if(v3){v3.destroy();v3=null}return}if(play){i+=(now-last)/1000*4*spd;if(i>=N-1){i=N-1;play=false;$$('pp').textContent='▶'}}last=now;draw();if(v3on&&v3){const a=Math.floor(i),A=D.fr.get(D.T[a]);v3.setFrame(A,D.fr.get(D.T[Math.min(a+1,N-1)])||A,i-a)}requestAnimationFrame(loop)}
  requestAnimationFrame(loop);
 }
 
