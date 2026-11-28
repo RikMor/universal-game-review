@@ -1,6 +1,6 @@
 // Vista 3D da demo (three.js). Coordenadas Source: X,Y no chão, Z para cima  ->  three: (X, Z, -Y)
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as THREE from './vendor/three.module.js';
+import { GLTFLoader } from './vendor/three-addons/loaders/GLTFLoader.js';
 
 const DEG = Math.PI / 180;
 const lerpAng = (a, b, f) => a + ((((b - a) % 360) + 540) % 360 - 180) * f;
