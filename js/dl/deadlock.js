@@ -5,7 +5,7 @@
 'use strict';
 const GA=window.GA=window.GA||{};
 GA.raw={};
-const API='https://api.deadlock-api.com',ASSETS='https://assets.deadlock-api.com';
+const API='https://api.deadlock-api.com',ASSETS='https://api.deadlock-api.com';
 const OFF=76561197960265728n;
 const TIERS=['Obscurus','Initiate','Seeker','Alchemist','Arcanist','Ritualist','Emissary','Archon','Oracle','Phantom','Ascendant','Eternus'];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -274,7 +274,7 @@ const imgOf=im=>{
   return Object.values(im).find(v=>typeof v==='string'&&/^https:\/\/.+\.(png|webp|jpg|jpeg|svg)/i.test(v))||'';
 };
 async function heroes(){
-  const raw=await assetMap('/v2/heroes','heroes'),map={};
+  const raw=await assetMap('/v1/assets/heroes','heroes'),map={};
   Object.values(raw).forEach(h=>{map[h.id]={name:h.name||h.class_name||('Herói #'+h.id),icon:imgOf(h.images)}});
   return map;
 }
