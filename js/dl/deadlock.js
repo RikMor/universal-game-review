@@ -292,7 +292,7 @@ const tierOf=i=>{
 const SLOTS={weapon:'Arma',armor:'Vitalidade',vitality:'Vitalidade',tech:'Espírito',spirit:'Espírito'};
 const slotOf=i=>{const v=String(i.item_slot_type||i.slot||'').toLowerCase();return SLOTS[v]||null};
 async function itemInfo(){
-  const raw=await assetMap('/v2/items','items'),map={};
+  const raw=await assetMap('/v1/assets/items','items'),map={};
   Object.values(raw).forEach(i=>{map[i.id]={name:i.name,tier:tierOf(i),slot:slotOf(i),cost:i.cost??null}});
   return map;
 }
