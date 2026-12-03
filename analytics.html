@@ -20,13 +20,30 @@
   <a class="back" href="index.html">← Revisão de partidas</a>
 </header>
 <main id="app"></main>
-<script src="js/vendor/echarts.min.js"></script>
-<script src="js/analytics/config.js"></script>
-<script src="js/analytics/stats.js"></script>
-<script src="js/analytics/deadlock.js"></script>
-<script src="js/analytics/buildcode.js"></script>
-<script src="js/analytics/analytics.js"></script>
-<script src="js/analytics/recommend.js"></script>
-<script src="js/analytics/meta.js"></script>
+<script src="js/vendor/echarts.min.js" onerror="(window.__miss=window.__miss||[]).push('js/vendor/echarts.min.js')"></script>
+<script src="js/analytics/config.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/config.js')"></script>
+<script src="js/analytics/stats.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/stats.js')"></script>
+<script src="js/analytics/deadlock.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/deadlock.js')"></script>
+<script src="js/analytics/buildcode.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/buildcode.js')"></script>
+<script src="js/analytics/analytics.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/analytics.js')"></script>
+<script src="js/analytics/recommend.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/recommend.js')"></script>
+<script src="js/analytics/meta.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/meta.js')"></script>
+<script>
+/* Diagnóstico: se a página ficar em branco, diz porquê */
+(function(){
+  var errs=[];
+  addEventListener('error',function(e){errs.push((e.message||'erro')+(e.filename?' ('+e.filename.split('/').slice(-2).join('/')+':'+e.lineno+')':''))});
+  addEventListener('load',function(){setTimeout(function(){
+    var a=document.getElementById('app');
+    if(a&&a.innerHTML.trim())return;
+    var m=(window.__miss||[]);
+    a.innerHTML='<div class="err" style="margin:24px"><b>A página não carregou</b>'
+      +(m.length?'Ficheiros que não foram encontrados no servidor:<br><code>'+m.join('<br>')+'</code><br><br>Confirma que a pasta <code>js/</code> (incluindo <code>js/analytics/</code> e <code>js/vendor/</code>) foi enviada para o GitHub.':'')
+      +(errs.length?'<br>Erros de JavaScript:<br><code>'+errs.join('<br>')+'</code>':'')
+      +(!m.length&&!errs.length?'Sem erros visíveis. Abre a consola (F12) e envia-me o que aparecer a vermelho.':'')
+      +'</div>';
+  },800)});
+})();
+</script>
 </body>
 </html>
