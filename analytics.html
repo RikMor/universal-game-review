@@ -6,6 +6,12 @@
 <title>Análise de jogadores · Universal Game Review</title>
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/analytics.css">
+<script>
+/* Diagnóstico: apanha erros desde o primeiro script */
+window.__errs=[];
+addEventListener('error',function(e){window.__errs.push((e.message||'erro')+(e.filename?' ['+e.filename.split('/').slice(-2).join('/')+':'+e.lineno+':'+e.colno+']':''))},true);
+addEventListener('unhandledrejection',function(e){window.__errs.push('Promise: '+(e.reason&&e.reason.message||e.reason))});
+</script>
 </head>
 <body>
 <header>
@@ -28,22 +34,18 @@
 <script src="js/analytics/analytics.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/analytics.js')"></script>
 <script src="js/analytics/recommend.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/recommend.js')"></script>
 <script src="js/analytics/meta.js" onerror="(window.__miss=window.__miss||[]).push('js/analytics/meta.js')"></script>
+
 <script>
-/* Diagnóstico: se a página ficar em branco, diz porquê */
-(function(){
-  var errs=[];
-  addEventListener('error',function(e){errs.push((e.message||'erro')+(e.filename?' ('+e.filename.split('/').slice(-2).join('/')+':'+e.lineno+')':''))});
-  addEventListener('load',function(){setTimeout(function(){
-    var a=document.getElementById('app');
-    if(a&&a.innerHTML.trim())return;
-    var m=(window.__miss||[]);
-    a.innerHTML='<div class="err" style="margin:24px"><b>A página não carregou</b>'
-      +(m.length?'Ficheiros que não foram encontrados no servidor:<br><code>'+m.join('<br>')+'</code><br><br>Confirma que a pasta <code>js/</code> (incluindo <code>js/analytics/</code> e <code>js/vendor/</code>) foi enviada para o GitHub.':'')
-      +(errs.length?'<br>Erros de JavaScript:<br><code>'+errs.join('<br>')+'</code>':'')
-      +(!m.length&&!errs.length?'Sem erros visíveis. Abre a consola (F12) e envia-me o que aparecer a vermelho.':'')
-      +'</div>';
-  },800)});
-})();
+addEventListener('load',function(){setTimeout(function(){
+  var a=document.getElementById('app');
+  if(a&&a.innerHTML.trim())return;
+  var GA=window.GA||{},mods=['stats','deadlock','ui','rec','meta'].map(function(k){return k+': '+(GA[k]?'ok':'NÃO CARREGOU')});
+  var m=window.__miss||[],er=window.__errs||[];
+  a.innerHTML='<div class="err" style="margin:24px"><b>A página não carregou</b>'
+   +(m.length?'Ficheiros em falta no servidor:<br><code>'+m.join('<br>')+'</code><br><br>':'')
+   +(er.length?'Erros de JavaScript:<br><code>'+er.join('<br>')+'</code><br><br>':'Sem erros de JavaScript registados.<br><br>')
+   +'Módulos:<br><code>'+mods.join('<br>')+'</code><br><br>Navegador: <code>'+navigator.userAgent+'</code></div>';
+},800)});
 </script>
 </body>
 </html>
