@@ -1,0 +1,288 @@
+/* Módulo Deadlock — pesquisa de jogadores e partidas através da Deadlock API (comunitária).
+   Documentação: https://api.deadlock-api.com/docs
+   Todos os pedidos passam por get(), que guarda a resposta em GA.raw para depuração. */
+(function(){
+'use strict';
+const GA=window.GA=window.GA||{};
+GA.raw={};
+const API='https://api.deadlock-api.com',ASSETS='https://assets.deadlock-api.com';
+const OFF=76561197960265728n;
+const TIERS=['Obscurus','Initiate','Seeker','Alchemist','Arcanist','Ritualist','Emissary','Archon','Oracle','Phantom','Ascendant','Eternus'];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let pref=0;
+
+/* Ordem de tentativa: direto → Worker (config.proxy) → proxy local (só em localhost, via serve.py). */
+function routes(kind,path){
+  const r=[{u:(kind==='assets'?ASSETS:API)+path}];
+  const px=(GA.config&&GA.config.proxy||'').replace(/\/$/,'');
+  if(px)r.push({u:px+(kind==='assets'?'/assets':'/dl')+path});
+  if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))r.push({u:(kind==='assets'?'/proxy/assets':'/proxy/dl')+path,local:true});
+  return r;
+}
+async function get(kind,path,label){
+  const rs=routes(kind,path);
+  if(pref>=rs.length)pref=0;
+  const order=[rs[pref]].concat(rs.filter((_,i)=>i!==pref));
+  let lastErr;
+  for(const c of order){
+    try{
+      for(let attempt=0;;attempt++){
+        const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),20000);
+        let r;try{r=await fetch(c.u,{signal:ctl.signal})}finally{clearTimeout(to)}
+        if(c.local&&!r.headers.get('x-ga-proxy'))throw new TypeError('sem proxy local');
+        if(r.status===429&&attempt<2){await sleep(900*(attempt+1));continue}
+        if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}
+        const j=await r.json();GA.raw[label||path]=j;pref=Math.max(0,rs.findIndex(x=>x.u===c.u));return j;
+      }
+    }catch(e){
+      if(e.status)throw e;
+      lastErr=e;
+    }
+  }
+  const e=new Error('network');e.network=true;e.cause=lastErr;throw e;
+}
+
+/* Aceita: SteamID64, account ID, [U:1:n], link steamcommunity.com/profiles/…, ou um nome. */
+function parseId(input){
+  const s=String(input||'').trim();
+  if(!s)return{};
+  let m;
+  if((m=s.match(/steamcommunity\.com\/profiles\/(\d{17})/)))return{id:Number(BigInt(m[1])-OFF)};
+  if(/steamcommunity\.com\/id\//.test(s))return{vanity:true};
+  if((m=s.match(/^\[U:1:(\d+)\]$/i)))return{id:Number(m[1])};
+  if(/^\d{17}$/.test(s)){const v=BigInt(s)-OFF;return v>0n?{id:Number(v)}:{}}
+  if(/^\d{1,10}$/.test(s))return{id:Number(s)};
+  return{name:s};
+}
+const toSteam64=id=>String(BigInt(id)+OFF);
+const arr=j=>Array.isArray(j)?j:(j&&typeof j==='object'?[j]:[]);
+
+async function searchName(q){
+  const j=await get('api','/v1/players/steam-search?search_query='+encodeURIComponent(q),'search');
+  return arr(j).map(p=>({id:p.account_id,name:p.personaname,avatar:p.avatar||p.avatarfull||''}));
+}
+const mkProfile=(id,j)=>j?{id,name:j.personaname||('Jogador '+id),avatar:j.avatarfull||j.avatar||'',url:j.profileurl||'',country:j.countrycode||''}:null;
+async function profile(id){
+  return mkProfile(id,arr(await get('api','/v1/players/steam?account_ids='+id,'profile'))[0]);
+}
+/* Vários perfis de uma vez (para a página de partida). Devolve {account_id: perfil}. */
+async function profiles(ids){
+  const out={};
+  try{
+    arr(await get('api','/v1/players/steam?account_ids='+ids.join(','),'profiles')).forEach(j=>{out[j.account_id]=mkProfile(j.account_id,j)});
+  }catch(e){}
+  return out;
+}
+/* Rank/badge: dezenas = escalão, unidades = divisão (suposição a confirmar). */
+function badge(v){
+  v=Number(v);
+  if(!Number.isFinite(v)||v<=0)return null;
+  const tier=Math.floor(v/10),div=v%10;
+  return TIERS[tier]?TIERS[tier]+(div?' '+div:''):('Rank '+v);
+}
+async function rank(id){
+  const rows=arr(await get('api','/v1/players/mmr?account_ids='+id,'mmr'));
+  if(!rows.length)return null;
+  const r=rows.slice().sort((a,b)=>(b.start_time||0)-(a.start_time||0))[0];
+  const v=Number(r.rank??r.division_tier),label=badge(v);
+  return label?{raw:v,label,score:r.player_score??null}:null;
+}
+function normMatch(r){
+  const won=(r.match_result!=null&&r.player_team!=null)?Number(r.match_result)===Number(r.player_team):null;
+  return{id:r.match_id,hero:r.hero_id,t:(r.start_time||0)*1000,dur:r.match_duration_s||0,
+    k:r.player_kills??0,d:r.player_deaths??0,a:r.player_assists??0,nw:r.net_worth??0,lh:r.last_hits??0,dn:r.denies??0,won,mode:r.match_mode};
+}
+async function history(id){
+  const j=arr(await get('api','/v1/players/'+id+'/match-history','history'));
+  return j.map(normMatch).sort((a,b)=>b.t-a.t);
+}
+
+/* ---------- partida ---------- */
+const teamNum=t=>{if(typeof t==='number')return t;const m=String(t==null?'':t).match(/(\d)\s*$/);return m?Number(m[1]):null};
+async function match(id){
+  const j=await get('api','/v1/matches/'+id+'/metadata','match');
+  const mi=(j&&j.match_info)||j||{};
+  const players=arr(mi.players).filter(p=>p&&typeof p==='object').map(p=>{
+    const st=Array.isArray(p.stats)?p.stats:[],last=st[st.length-1]||{};
+    return{id:p.account_id,hero:p.hero_id,team:teamNum(p.team),
+      k:p.kills??last.kills??0,d:p.deaths??last.deaths??0,a:p.assists??last.assists??0,
+      nw:p.net_worth??last.net_worth??0,lh:p.last_hits??last.creep_kills??0,dn:p.denies??last.denies??0,
+      lvl:p.level??null,dmg:last.player_damage??null,heal:last.player_healing??null,
+      series:st.map(s=>({t:s.time_stamp_s,nw:s.net_worth})).filter(s=>s.t!=null&&s.nw!=null),
+      items:arr(p.items).filter(i=>i&&i.item_id&&!i.sold_time_s).map(i=>i.item_id)};
+  });
+  return{id,players,dur:mi.duration_s||0,t:(mi.start_time||0)*1000,win:teamNum(mi.winning_team),mode:mi.match_mode,gmode:mi.game_mode};
+}
+/* Vantagem de souls da equipa 0 sobre a equipa 1, ao longo do tempo. */
+function leadSeries(players){
+  const ts=[...new Set(players.flatMap(p=>p.series.map(s=>s.t)))].sort((a,b)=>a-b);
+  if(!ts.length)return[];
+  const at=(p,t)=>{let v=0;for(const s of p.series){if(s.t<=t)v=s.nw;else break}return v};
+  return ts.map(t=>{let a=0,b=0;players.forEach(p=>{const v=at(p,t);if(p.team===0)a+=v;else if(p.team===1)b+=v});return{t,lead:a-b}});
+}
+
+
+/* ---------- partidas em direto ---------- */
+/* A Valve só publica partidas públicas com ~1–2 min de atraso. ids: filtra por jogadores (account IDs). */
+function normActive(m){
+  return{id:m.match_id,t:(m.start_time||0)*1000,dur:m.duration_s||null,
+    nw0:m.net_worth_team_0??null,nw1:m.net_worth_team_1??null,
+    badge0:m.average_badge_team0??null,badge1:m.average_badge_team1??null,
+    spectators:m.spectators??null,mode:m.match_mode??m.game_mode??null,
+    players:arr(m.players).map(p=>({id:p.account_id,hero:p.hero_id,team:teamNum(p.team)}))};
+}
+async function active(ids){
+  const q=ids&&ids.length?'?account_ids='+ids.join(','):'';
+  return arr(await get('api','/v1/matches/active'+q,'active')).filter(m=>m&&m.match_id!=null).map(normActive);
+}
+
+/* ---------- K/D/A em direto (transmissão da partida, via SSE) ----------
+   GET /v1/matches/{id}/live/demo/events?subscribed_entities=player_controller,team
+   O formato exato das mensagens não está confirmado: lemos qualquer objeto que tenha kills/deaths/assists
+   e guardamos as primeiras mensagens em bruto para depuração. */
+function walk(o,cb,depth){
+  depth=depth||0;
+  if(!o||typeof o!=='object'||depth>6)return;
+  if(Array.isArray(o)){o.forEach(x=>walk(x,cb,depth+1));return}
+  if('kills' in o||'deaths' in o||'assists' in o)cb(o);
+  for(const k in o)walk(o[k],cb,depth+1);
+}
+function acct(o){
+  const v=o.account_id??o.steam_id??o.steamid;
+  if(v==null)return null;
+  try{const b=BigInt(v);return Number(b>0xFFFFFFFFn?b-OFF:b)}catch(e){return null}
+}
+function liveRecord(o){
+  const id=acct(o),key=id??o.steam_name??o.entity_index??o.index??o.hero_id;
+  if(key==null)return null;
+  return{key:String(key),id,hero:o.hero_id??null,name:o.steam_name??o.player_name??null,
+    k:o.kills??null,d:o.deaths??null,a:o.assists??null,nw:o.net_worth??null,dmg:o.hero_damage??null,team:teamNum(o.team??o.team_num)};
+}
+async function liveEvents(id,h){
+  const path='/v1/matches/'+encodeURIComponent(id)+'/live/demo/events?subscribed_entities=player_controller,team';
+  const rs=routes('api',path);
+  let lastErr;
+  for(const c of rs){
+    try{
+      h.onStatus('a ligar…');
+      const r=await fetch(c.u,{signal:h.signal,headers:{Accept:'text/event-stream'}});
+      if(c.local&&!r.headers.get('x-ga-proxy'))throw new TypeError('sem proxy local');
+      if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}
+      if(!r.body||!r.body.getReader)throw new TypeError('sem streaming');
+      h.onStatus('a receber');
+      const rd=r.body.getReader(),dec=new TextDecoder();
+      let buf='',ended=false;
+      for(;;){
+        const{done,value}=await rd.read();
+        if(done)break;
+        buf+=dec.decode(value,{stream:true});
+        const parts=buf.split(/\r?\n\r?\n/);buf=parts.pop();
+        for(const blk of parts){
+          let name='',data=[];
+          blk.split(/\r?\n/).forEach(l=>{if(l.startsWith('event:'))name=l.slice(6).trim();else if(l.startsWith('data:'))data.push(l.slice(5).replace(/^ /,''))});
+          const text=data.join('\n');
+          if(!name&&!text)continue;
+          h.onRaw(name,text);
+          if(name==='end'){ended=true;continue}
+          let j;try{j=JSON.parse(text)}catch(e){continue}
+          walk(j,o=>{const rec=liveRecord(o);if(rec)h.onRecord(rec)});
+        }
+      }
+      h.onStatus(ended?'terminada':'ligação fechada');
+      return;
+    }catch(e){
+      if(e&&e.name==='AbortError')throw e;
+      if(e.status)throw e;
+      lastErr=e;
+    }
+  }
+  const e=new Error('network');e.network=true;e.cause=lastErr;throw e;
+}
+
+/* ---------- estatísticas globais (meta), itens contra heróis e amigos ---------- */
+const qs=o=>Object.entries(o).filter(([,v])=>v!=null&&v!=='').map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(v)).join('&');
+/* f: {badge: rank médio mínimo (ex. 91 = Phantom 1+), days: janela em dias, mode: 'ranked,unranked'} */
+function filt(f){
+  f=f||{};
+  const o={game_mode:'normal',match_mode:f.mode||'ranked,unranked'};
+  if(f.badge)o.min_average_badge=f.badge;
+  o.min_unix_timestamp=Math.floor(Date.now()/86400000)*86400-(f.days||14)*86400; // alinhado ao dia (ajuda a cache)
+  return o;
+}
+const CK='ga_c1:';
+function lcGet(k,ttl){try{const j=JSON.parse(localStorage.getItem(CK+k));if(j&&Date.now()-j.t<ttl)return j.v}catch(e){}return null}
+function lcSet(k,v){
+  try{localStorage.setItem(CK+k,JSON.stringify({t:Date.now(),v}))}
+  catch(e){try{Object.keys(localStorage).filter(x=>x.startsWith(CK)).forEach(x=>localStorage.removeItem(x))}catch(e2){}}
+}
+async function cached(key,ttl,fn){const c=lcGet(key,ttl);if(c)return c;const v=await fn();lcSet(key,v);return v}
+function buyTime(r){
+  for(const k of['avg_buy_time_s','avg_buy_time','average_buy_time_s','avg_buy_time_relative'])if(typeof r[k]==='number')return r[k];
+  for(const k in r)if(/buy/i.test(k)&&/time/i.test(k)&&typeof r[k]==='number')return r[k];
+  return null;
+}
+const H3=3*3600e3;
+async function heroStats(f){
+  const o=Object.assign(filt(f),{min_hero_matches:10});
+  return cached('hs:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/hero-stats?'+qs(o),'hero-stats'))
+    .map(r=>({hero:r.hero_id,m:r.matches??r.matches_played??((r.wins||0)+(r.losses||0)),w:r.wins??0})).filter(r=>r.hero!=null&&r.m>0));
+}
+/* heroId: filtra pelo herói; enemyId: só partidas em que esse herói estava na equipa contrária. */
+async function itemStats(heroId,enemyId,f,lane){
+  const o=Object.assign(filt(f),{hero_ids:heroId||undefined,enemy_hero_ids:enemyId||undefined,same_lane_filter:lane?'true':undefined});
+  const rows=await cached('is:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/item-stats?'+qs(o),'item-stats'+(enemyId?':'+enemyId:'')))
+    .map(r=>({item:r.item_id,m:r.matches??((r.wins||0)+(r.losses||0)),w:r.wins??0,t:buyTime(r)})).filter(r=>r.item!=null&&r.m>0));
+  /* O tempo de compra deve vir em segundos; se os valores forem todos pequenos, assume minutos. */
+  const mx=Math.max(0,...rows.map(r=>r.t||0));
+  return mx>0&&mx<200?rows.map(r=>({...r,t:r.t==null?null:r.t*60})):rows;
+}
+async function counterStats(f){
+  const o=Object.assign(filt(f),{min_matches:10});
+  return cached('cs:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/hero-counter-stats?'+qs(o),'hero-counter-stats'))
+    .map(r=>({h:r.hero_id,e:r.enemy_hero_id??r.counter_hero_id,m:r.matches_played??r.matches??((r.wins||0)+(r.losses||0)),w:r.wins??0})).filter(r=>r.h!=null&&r.e!=null));
+}
+/* Com quem o jogador mais joga (companheiros de equipa). */
+async function mateStats(id){
+  return cached('ms:'+id,3600e3,async()=>arr(await get('api','/v1/players/'+id+'/mate-stats','mates:'+id))
+    .map(r=>({id:r.mate_id??r.mate_account_id??r.account_id,m:r.matches_played??r.matches??0,w:r.wins??0})).filter(r=>r.id!=null)
+    .sort((a,b)=>b.m-a.m).slice(0,60));
+}
+
+const cacheAssets={};
+async function assetMap(path,label){
+  if(cacheAssets[path])return cacheAssets[path];
+  const map={};
+  try{arr(await get('assets',path,label)).forEach(h=>{map[h.id]=h})}catch(e){}
+  return cacheAssets[path]=map;
+}
+async function heroes(){
+  const raw=await assetMap('/v2/heroes','heroes'),map={};
+  Object.values(raw).forEach(h=>{const im=h.images||{};map[h.id]={name:h.name,icon:im.icon_hero_card||im.icon_image_small||im.minimap_image||''}});
+  return map;
+}
+/* Informação dos itens (nome, tier 1–4, tipo). O tier vem dos dados do jogo; se faltar, deduz-se do preço. */
+const tierOf=i=>{
+  for(const k of['item_tier','tier']){
+    const v=i[k];
+    if(typeof v==='number'&&v>=1&&v<=4)return v;
+    if(typeof v==='string'){const m=v.match(/([1-4])\s*$/);if(m)return Number(m[1])}
+  }
+  const c=Number(i.cost);
+  if(Number.isFinite(c)&&c>0)return c<=1000?1:c<=2800?2:c<=5600?3:4;
+  return null;
+};
+const SLOTS={weapon:'Arma',armor:'Vitalidade',vitality:'Vitalidade',tech:'Espírito',spirit:'Espírito'};
+const slotOf=i=>{const v=String(i.item_slot_type||i.slot||'').toLowerCase();return SLOTS[v]||null};
+async function itemInfo(){
+  const raw=await assetMap('/v2/items','items'),map={};
+  Object.values(raw).forEach(i=>{map[i.id]={name:i.name,tier:tierOf(i),slot:slotOf(i),cost:i.cost??null}});
+  return map;
+}
+async function items(){
+  const info=await itemInfo(),map={};
+  Object.keys(info).forEach(k=>{map[k]=info[k].name});
+  return map;
+}
+
+GA.deadlock={parseId,toSteam64,searchName,profile,profiles,rank,badge,history,match,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
+})();

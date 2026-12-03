@@ -1,0 +1,208 @@
+/* Itens recomendados (contra a equipa inimiga), código de build, duos/amigos.
+   Método dos itens contra a equipa (medido, não opinião):
+     para cada item e cada herói inimigo:  lift = WR do item contra esse herói − WR geral do item
+                                                  − (WR do teu herói contra esse herói − WR geral do teu herói)
+     o lift é encolhido por n/(n+250) (poucos jogos pesam menos) e a pontuação é a média pelos inimigos.
+   Fonte: Deadlock API (item-stats com enemy_hero_ids, hero-counter-stats). */
+(function(){
+'use strict';
+const GA=window.GA=window.GA||{};
+const DL=()=>GA.deadlock,U=()=>GA.ui;
+const RANKS=[[0,'Todos os ranks'],[61,'Emissary+'],[71,'Archon+'],[81,'Oracle+'],[91,'Phantom+'],[101,'Ascendant+']];
+const DAYS=[7,14,30];
+
+/* ---------- filtros (guardados no navegador) ---------- */
+const FK='ga_filters';
+function getFilters(){try{const f=JSON.parse(localStorage.getItem(FK));return{badge:Number(f.badge)||0,days:DAYS.includes(Number(f.days))?Number(f.days):14}}catch(e){return{badge:0,days:14}}}
+function setFilters(f){try{localStorage.setItem(FK,JSON.stringify(f))}catch(e){}}
+function filterBar(el,onChange){
+  const f=getFilters();
+  el.innerHTML=`<label>Rank <select class="fb">${RANKS.map(([v,n])=>`<option value="${v}" ${v===f.badge?'selected':''}>${n}</option>`).join('')}</select></label>
+   <label>Período <select class="fd">${DAYS.map(d=>`<option value="${d}" ${d===f.days?'selected':''}>${d} dias</option>`).join('')}</select></label>`;
+  const ch=()=>{const n={badge:Number(el.querySelector('.fb').value),days:Number(el.querySelector('.fd').value)};setFilters(n);onChange(n)};
+  el.querySelector('.fb').onchange=ch;el.querySelector('.fd').onchange=ch;
+}
+
+/* ---------- utilitários ---------- */
+function wilson(w,m){if(!m)return 0;const z=1.96,p=w/m;return(p+z*z/(2*m)-z*Math.sqrt((p*(1-p)+z*z/(4*m))/m))/(1+z*z/m)}
+async function pool(list,n,fn){const q=list.slice();await Promise.all(Array.from({length:Math.min(n,q.length)},async()=>{while(q.length)await fn(q.shift())}))}
+const hname=(H,id)=>(H&&H[id]&&H[id].name)||('Herói #'+id);
+const mmss=t=>t==null?'–':Math.floor(t/60)+':'+String(Math.round(t%60)).padStart(2,'0');
+
+/* ---------- cálculo ---------- */
+async function compute({heroId,enemies,filters}){
+  const D=DL();
+  const uniq=[...new Set((enemies||[]).filter(e=>e!=null))].slice(0,6);
+  const [base,hs,cs,info]=await Promise.all([D.itemStats(heroId,null,filters),D.heroStats(filters).catch(()=>[]),D.counterStats(filters).catch(()=>[]),D.itemInfo().catch(()=>({}))]);
+  const hrow=hs.find(r=>r.hero===heroId),hb=hrow&&hrow.m?hrow.w/hrow.m:null,heroM=hrow?hrow.m:null;
+  const per={};
+  await pool(uniq,3,async e=>{try{const rows=await D.itemStats(heroId,e,filters);per[e]=new Map(rows.map(r=>[r.item,r]))}catch(err){per[e]=null}});
+  const maxM=Math.max(0,...base.map(r=>r.m));
+  const warn=heroM&&maxM>heroM*1.8?'Os números parecem de todos os heróis juntos: o filtro por herói pode não estar a funcionar na API. Vê os dados brutos.':'';
+  const minM=Math.max(100,(heroM||0)*0.01);
+  const delta={};
+  uniq.forEach(e=>{const c=cs.find(r=>r.h===heroId&&r.e===e);delta[e]=(c&&c.m>=30&&hb!=null)?c.w/c.m-hb:0});
+  const have=uniq.filter(e=>per[e]);
+  const scored=[];
+  base.forEach(b=>{
+    if(b.m<minM)return;
+    const bw=b.w/b.m;let sum=0,n=0;const parts=[];
+    have.forEach(e=>{
+      const r=per[e].get(b.item);
+      if(!r||r.m<30)return;
+      const lift=((r.w/r.m)-bw-delta[e])*(r.m/(r.m+250));
+      sum+=lift;n++;parts.push({e,lift,n:r.m});
+    });
+    if(!n)return;
+    parts.sort((x,y)=>y.lift-x.lift);
+    scored.push({...b,wr:bw,score:sum/have.length,why:parts.filter(p=>p.lift>0).slice(0,2).map(p=>p.e)});
+  });
+  const rowsB=base.filter(r=>r.m>=minM).map(r=>({...r,wr:r.w/r.m,lb:wilson(r.w,r.m)}));
+  /* Por tier: dentro de cada tier, os itens com melhor taxa de vitórias (limite inferior de Wilson). */
+  const LIM={1:4,2:6,3:6,4:6},tiers={1:[],2:[],3:[],4:[]};let noTier=true;
+  rowsB.slice().sort((x,y)=>y.lb-x.lb).forEach(r=>{
+    const i=info[r.item];if(!i||!i.tier)return;
+    noTier=false;
+    if(tiers[i.tier].length<LIM[i.tier])tiers[i.tier].push({...r,tier:i.tier,slot:i.slot});
+  });
+  const all=rowsB.slice().sort((x,y)=>y.lb-x.lb).slice(0,12).sort((x,y)=>(x.t==null)-(y.t==null)||(x.t||0)-(y.t||0));
+  return{
+    vs:scored.filter(x=>x.score>0).sort((x,y)=>y.score-x.score).slice(0,8).map(x=>({...x,slot:(info[x.item]||{}).slot,tier:(info[x.item]||{}).tier})),
+    tiers,noTier,all,
+    hb,heroM,warn,enemies:uniq,missing:uniq.filter(e=>!per[e]),noCounter:!cs.length
+  };
+}
+
+/* ---------- código de build ---------- */
+const PH=[[1,'T1 · Lane (início)','Itens baratos para a lane'],[2,'T2 · Início/meio','Primeiras melhorias'],[3,'T3 · Meio de jogo','Itens principais'],[4,'T4 · Final de jogo','Itens de fim de jogo']];
+function buildFrom(res,ctx){
+  const used=new Set();
+  const take=(rows,n,note)=>rows.filter(r=>!used.has(r.item)).slice(0,n).map(r=>{used.add(r.item);return{id:r.item,note:note?note(r):undefined}});
+  const en=res.enemies.map(e=>hname(ctx.H,e));
+  const cats=[];
+  if(en.length)cats.push({name:'Contra a equipa',desc:'vs '+en.join(', '),items:take(res.vs,6,r=>r.why.length?('contra '+r.why.map(e=>hname(ctx.H,e)).join(', ')):'')});
+  if(res.noTier)cats.push({name:'Jogo todo',desc:'Itens com melhor taxa de vitórias, por ordem média de compra',items:take(res.all,12)});
+  else PH.forEach(([t,name,desc])=>cats.push({name,desc,items:take(res.tiers[t],t===1?4:6)}));
+  const d=new Date().toLocaleDateString('pt-PT');
+  return GA.build.make({heroId:ctx.heroId,
+    name:en.length?`${hname(ctx.H,ctx.heroId)} vs ${en.slice(0,3).join(', ')}`:`${hname(ctx.H,ctx.heroId)} (meta)`,
+    desc:`Gerado em ${d} (Universal Game Review) com dados da Deadlock API.`,categories:cats});
+}
+async function copyText(text,ta){
+  try{await navigator.clipboard.writeText(text);return true}catch(e){}
+  try{ta.select();return document.execCommand('copy')}catch(e){return false}
+}
+
+/* ---------- painel de recomendações ---------- */
+async function renderRec(el,ctx){
+  const u=U();
+  el.innerHTML='<div class="load">A calcular os itens…</div>';
+  let res,I;
+  try{[res,I]=await Promise.all([compute(ctx),DL().items()])}catch(e){if(ctx.alive&&!ctx.alive())return;el.innerHTML=u.errBox(e);return}
+  if(ctx.alive&&!ctx.alive())return;
+  const iname=id=>I[id]||('Item #'+id);
+  const sub=a=>a.length?a.map(e=>hname(ctx.H,e)).join(', '):'';
+  const table=(rows,extra)=>rows.length?`<div class="tw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${extra?`<th>${extra}</th>`:''}</tr>
+    ${rows.map(r=>`<tr><td>${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${u.pct(r.wr)}</td><td>${r.m.toLocaleString('pt-PT')}</td><td>${mmss(r.t)}</td>${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>${r.why.length?' <span class="u">contra '+u.esc(sub(r.why))+'</span>':''}`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
+  const phases=res.noTier
+    ?`<h3>Jogo todo</h3><p class="hint">Não consegui ler o tier dos itens, por isso mostro os melhores por ordem média de compra.</p>${table(res.all)}`
+    :PH.map(([t,name,desc])=>`<h3>${u.esc(name)}</h3><p class="hint">${u.esc(desc)}</p>${table(res.tiers[t])}`).join('');
+  const b=buildFrom(res,ctx);
+  el.innerHTML=`${res.warn?`<div class="err"><b>Atenção</b>${u.esc(res.warn)}</div>`:''}
+    ${res.enemies.length?`<p class="hint">Inimigos considerados: ${u.esc(sub(res.enemies))}. ${res.missing.length?'Sem dados para: '+u.esc(sub(res.missing))+'. ':''}${res.noCounter?'Sem correção do confronto entre heróis. ':''}As diferenças costumam ser pequenas (1–3 pp): são um desempate, não uma regra.</p>`:''}
+    ${res.enemies.length?`<h3>Contra esta equipa</h3>${table(res.vs,'Ganho contra a equipa')}`:''}
+    ${phases}
+    <h3>Código da build</h3>
+    <div class="tools"><button id="rcb" type="button">Copiar código da build</button><span class="u" id="rcm"></span></div>
+    <p class="hint">No jogo: abre o Build Browser → Criar nova build → carrega no botão de colar. Isto substitui a build que tiveres aberta no editor. O formato do código não é oficial da Valve e pode deixar de funcionar com uma atualização.${b.tooBig?' Esta build passa o limite de 16 000 bytes para publicar.':''}</p>
+    <details class="raw"><summary>Dados brutos (para depurar)</summary><pre>${u.esc(JSON.stringify({item_asset:(GA.raw.items||[]).slice(0,1),item_stats:(GA.raw['item-stats']||[]).slice(0,2)},null,2))}</pre></details>
+    <details class="raw"><summary>Ver o código</summary><textarea id="rct" readonly rows="4" style="width:100%">${u.esc(b.code)}</textarea></details>`;
+  const btn=el.querySelector('#rcb');
+  btn.onclick=async()=>{const ok=await copyText(b.code,el.querySelector('#rct'));el.querySelector('#rcm').textContent=ok?'Copiado!':'Não consegui copiar: abre "Ver o código" e copia à mão.'};
+}
+
+/* ---------- página da partida em direto ---------- */
+GA.liveExtras=function(o){
+  const u=U(),el=o.el;
+  const players=()=>(o.getM()||{players:[]}).players;
+  const savedId=()=>{try{return Number(localStorage.getItem('ga_me'))||null}catch(e){return null}};
+  el.innerHTML=`<div class="panel"><h2>Itens recomendados contra a equipa inimiga</h2>
+    <p class="hint">Os inimigos são os da equipa contrária à tua. Só preciso de saber qual és tu: guarda o teu Steam ID uma vez e o herói é escolhido sozinho nas próximas partidas.</p>
+    <div class="tools"><label>O meu Steam ID <input type="text" id="lmeid" placeholder="SteamID64 ou link do perfil" value="${savedId()||''}"></label><button class="ghost" id="lmeb" type="button">Guardar</button><span class="u" id="lmem"></span></div>
+    <div class="tools"><label>Tu <select id="lme"><option value="">Escolhe o teu herói…</option>${players().map(p=>`<option value="${u.esc(p.hero)}">${u.esc(hname(o.H(),p.hero))} — ${u.esc((p.id&&o.names[p.id])||(p.id?'Jogador '+p.id:'Anónimo'))}</option>`).join('')}</select></label><div id="lfb" class="row"></div></div>
+    <div id="lrec" class="note">Escolhe o teu herói para ver os itens.</div></div>
+  <div class="panel"><h2>Duos e amigos</h2>
+    <p class="hint">Estimativa: cruza, para cada jogador, os companheiros com quem mais jogou. Dois da mesma equipa com muitas partidas juntas são provavelmente duo ou amigos. A API não indica quem entrou em grupo nesta partida.</p>
+    <div class="tools"><label>Mínimo de partidas juntos <select id="lmin"><option>5</option><option selected>10</option><option>20</option></select></label><button class="ghost" id="ldu" type="button">Procurar duos</button></div>
+    <div id="ldr"></div></div>`;
+  let me=null,seq=0;
+  const run=()=>{
+    const m=o.getM();if(!m||me==null)return;
+    const mine=m.players.find(p=>p.hero===me);if(!mine)return;
+    const t=mine.team===1?1:0;
+    const enemies=m.players.filter(p=>(p.team===1?1:0)!==t).map(p=>p.hero);
+    const my=++seq;
+    renderRec(el.querySelector('#lrec'),{heroId:me,enemies,filters:getFilters(),H:o.H(),alive:()=>o.alive()&&my===seq});
+  };
+  filterBar(el.querySelector('#lfb'),run);
+  el.querySelector('#lme').onchange=e=>{
+    me=e.target.value===''?null:Number(e.target.value);
+    const p=players().find(x=>x.hero===me);
+    try{if(p&&p.id)localStorage.setItem('ga_me',String(p.id))}catch(err){}
+    if(me==null){el.querySelector('#lrec').innerHTML='<div class="note">Escolhe o teu herói para ver os itens.</div>';return}
+    run();
+  };
+  const auto=()=>{
+    const id=savedId(),msg=el.querySelector('#lmem');
+    if(!id){msg.textContent='';return}
+    const p=players().find(x=>x.id&&x.id===id);
+    if(p){el.querySelector('#lme').value=String(p.hero);me=p.hero;msg.textContent='Reconhecido: '+hname(o.H(),p.hero)+'.';run()}
+    else msg.textContent='O teu ID guardado não está nesta partida: escolhe o herói à mão.';
+  };
+  el.querySelector('#lmeb').onclick=()=>{
+    const r=DL().parseId(el.querySelector('#lmeid').value);
+    if(!r.id){el.querySelector('#lmem').textContent='Usa o SteamID64, o ID da conta ou o link steamcommunity.com/profiles/…';return}
+    try{localStorage.setItem('ga_me',String(r.id))}catch(e){}
+    auto();
+  };
+  auto();
+  el.querySelector('#ldu').onclick=async()=>{
+    const box=el.querySelector('#ldr'),min=Number(el.querySelector('#lmin').value);
+    const ps=players().filter(p=>p.id);
+    box.innerHTML='<div class="load">A procurar… (um pedido por jogador)</div>';
+    const mates={};let fail=null;
+    await pool(ps,3,async p=>{try{mates[p.id]=new Map((await DL().mateStats(p.id)).map(r=>[r.id,r]))}catch(e){fail=e}});
+    if(!o.alive())return;
+    if(!Object.keys(mates).length){box.innerHTML=u.errBox(fail);return}
+    const pairs=[];
+    for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){
+      const a=ps[i],b=ps[j];
+      if((a.team===1?1:0)!==(b.team===1?1:0))continue;
+      const x=mates[a.id]&&mates[a.id].get(b.id),y=mates[b.id]&&mates[b.id].get(a.id);
+      const r=(x&&y)?(x.m>=y.m?x:y):(x||y);
+      if(r&&r.m>=min)pairs.push({a,b,m:r.m,w:r.w});
+    }
+    pairs.sort((p,q)=>q.m-p.m);
+    const nm=p=>(o.names[p.id])||('Jogador '+p.id);
+    box.innerHTML=pairs.length?`<div class="tw"><table class="t"><tr><th>Jogadores</th><th>Equipa</th><th>Partidas juntos</th><th>Vitórias juntos</th></tr>
+      ${pairs.map(p=>`<tr><td>${u.esc(nm(p.a))} ↔ ${u.esc(nm(p.b))}</td><td>${(p.a.team===1?2:1)}</td><td>${p.m}</td><td>${u.pct(p.m?p.w/p.m:null)}</td></tr>`).join('')}</table></div>`
+      :`<div class="note">Sem duos prováveis (mínimo ${min} partidas juntos).${fail?' Alguns jogadores não puderam ser consultados.':''}</div>`;
+  };
+};
+
+/* ---------- perfil: com quem joga ---------- */
+GA.profileExtras=function(id,el){
+  const u=U();
+  el.innerHTML=`<div class="panel"><h2>Com quem joga</h2><div class="tools"><button class="ghost" id="pmb" type="button">Ver companheiros frequentes</button></div><div id="pmr"></div></div>`;
+  el.querySelector('#pmb').onclick=async()=>{
+    const box=el.querySelector('#pmr');box.innerHTML='<div class="load">A carregar…</div>';
+    try{
+      const mates=(await DL().mateStats(id)).slice(0,10),pr=await DL().profiles(mates.map(m=>m.id));
+      box.innerHTML=mates.length?`<div class="tw"><table class="t"><tr><th>Jogador</th><th>Partidas juntos</th><th>Vitórias juntos</th></tr>
+        ${mates.map(m=>`<tr><td><a href="#dl/${u.esc(m.id)}">${u.esc((pr[m.id]&&pr[m.id].name)||('Jogador '+m.id))}</a></td><td>${m.m}</td><td>${u.pct(m.m?m.w/m.m:null)}</td></tr>`).join('')}</table></div>`:'<div class="note">Sem dados.</div>';
+    }catch(e){box.innerHTML=u.errBox(e)}
+  };
+};
+
+GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom};
+})();
