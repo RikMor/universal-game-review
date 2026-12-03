@@ -29,7 +29,7 @@ header .back:hover{color:var(--tx)}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media(max-width:820px){.cols{grid-template-columns:1fr}}
 .ch{height:300px;width:100%}
-.tw{overflow-x:auto}
+.tbw{overflow-x:auto}
 table.t{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
 table.t th{text-align:left;color:var(--mut);font-weight:600;padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 table.t td{padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}

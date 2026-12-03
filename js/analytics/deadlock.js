@@ -35,10 +35,11 @@ async function get(kind,path,label){
         const j=await r.json();GA.raw[label||path]=j;pref=Math.max(0,rs.findIndex(x=>x.u===c.u));return j;
       }
     }catch(e){
-      if(e.status)throw e;
+      if(e.status&&(e.status<500&&e.status!==429||order.length===1))throw e;
       lastErr=e;
     }
   }
+  if(lastErr&&lastErr.status)throw lastErr;
   const e=new Error('network');e.network=true;e.cause=lastErr;throw e;
 }
 
@@ -249,15 +250,32 @@ async function mateStats(id){
 }
 
 const cacheAssets={};
+/* Os dados de heróis/itens quase não mudam: guarda-os 24 h no navegador e nunca guarda uma falha. */
 async function assetMap(path,label){
   if(cacheAssets[path])return cacheAssets[path];
-  const map={};
-  try{arr(await get('assets',path,label)).forEach(h=>{map[h.id]=h})}catch(e){}
-  return cacheAssets[path]=map;
+  const key='as:'+path,hit=lcGet(key,24*3600e3);
+  if(hit&&Object.keys(hit).length){return cacheAssets[path]=hit}
+  let lastErr=null;
+  for(let i=0;i<2;i++){
+    try{
+      const map={};
+      arr(await get('assets',path,label)).forEach(h=>{if(h&&h.id!=null)map[h.id]=h});
+      if(Object.keys(map).length){GA.assetErr=null;lcSet(key,map);return cacheAssets[path]=map}
+      lastErr=new Error('resposta vazia');
+    }catch(e){lastErr=e;await sleep(600)}
+  }
+  GA.assetErr=path+': '+(lastErr&&(lastErr.status?'HTTP '+lastErr.status:lastErr.network?'sem ligação / bloqueado (CORS)':lastErr.message)||'erro');
+  return{}; /* não fica em cache: a próxima abertura volta a tentar */
 }
+const imgOf=im=>{
+  im=im||{};
+  for(const k of['icon_hero_card','icon_image_small','icon_hero_card_webp','icon_image_small_webp','minimap_image','minimap_image_webp','top_bar_image','top_bar_image_webp'])
+    if(typeof im[k]==='string'&&/^https:\/\//.test(im[k]))return im[k];
+  return Object.values(im).find(v=>typeof v==='string'&&/^https:\/\/.+\.(png|webp|jpg|jpeg|svg)/i.test(v))||'';
+};
 async function heroes(){
   const raw=await assetMap('/v2/heroes','heroes'),map={};
-  Object.values(raw).forEach(h=>{const im=h.images||{};map[h.id]={name:h.name,icon:im.icon_hero_card||im.icon_image_small||im.minimap_image||''}});
+  Object.values(raw).forEach(h=>{map[h.id]={name:h.name||h.class_name||('Herói #'+h.id),icon:imgOf(h.images)}});
   return map;
 }
 /* Informação dos itens (nome, tier 1–4, tipo). O tier vem dos dados do jogo; se faltar, deduz-se do preço. */

@@ -44,7 +44,7 @@ async function heroes(){
     const paint=()=>{
       const {sorted,head}=sortable(data,cols,state);
       box.innerHTML=`<div class="panel"><h2>Presença e taxa de vitórias</h2><div class="ch" id="c1"></div></div>
-        <div class="panel"><div class="tw"><table class="t"><tr>${head}</tr>
+        <div class="panel"><div class="tbw"><table class="t"><tr>${head}</tr>
         ${sorted.map(r=>`<tr class="clk" data-id="${r.hero}"><td>${u.heroCell(H,r.hero)}</td><td>${u.pct(r.pick)}</td><td>${u.pct(r.wr)}</td><td>${r.m.toLocaleString('pt-PT')}</td></tr>`).join('')}</table></div></div>
         <p class="hint">Presença = percentagem das partidas em que o herói aparece. Clica num herói para ver os itens.</p>`;
       wireSort(box,state,paint);
@@ -79,7 +79,7 @@ async function items(){
     const cols=[{k:'name',label:'Item',get:r=>r.name},{k:'wr',label:'Vitórias',get:r=>r.wr},{k:'m',label:'Partidas',get:r=>r.m},{k:'tt',label:'Compra',get:r=>r.tt}];
     const paint=()=>{
       const {sorted,head}=sortable(data,cols,state);
-      box.innerHTML=`<div class="panel"><div class="tw"><table class="t"><tr>${head}</tr>
+      box.innerHTML=`<div class="panel"><div class="tbw"><table class="t"><tr>${head}</tr>
         ${sorted.slice(0,80).map(r=>`<tr><td>${u.esc(r.name)}</td><td>${u.pct(r.wr)}</td><td>${r.m.toLocaleString('pt-PT')}</td><td>${R().mmss(r.t)}</td></tr>`).join('')}</table></div></div>
         <p class="hint">Itens comprados mais tarde tendem a ter mais vitórias (quem compra já está a ganhar), por isso compara itens de preço parecido. Mostra os 80 primeiros da ordenação.</p>`;
       wireSort(box,state,paint);

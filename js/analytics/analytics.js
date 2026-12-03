@@ -65,7 +65,10 @@ function home(msg){
       res.innerHTML=r.length?`<h2>Resultados</h2><div class="chips">${r.slice(0,20).map(x=>`<div class="chip" tabindex="0" data-id="${esc(x.id)}">${img(x.avatar)?`<img class="av" src="${esc(img(x.avatar))}" alt="">`:`<span class="av"></span>`}${esc(x.name)}</div>`).join('')}</div>`:`<div class="err"><b>Sem resultados</b>Nenhum jogador com esse nome. Tenta o Steam ID.</div>`;
     }catch(e){res.innerHTML=errBox(e)}
   };
-  $.querySelectorAll('.chip').forEach(c=>{const go=()=>location.hash='#dl/'+c.dataset.id;c.onclick=go;c.onkeydown=e=>{if(e.key==='Enter')go()}});
+  /* delegação: também funciona nos chips dos resultados, que só aparecem depois da pesquisa */
+  const goChip=el=>{const c=el.closest&&el.closest('.chip[data-id]');if(!c)return false;const h='#dl/'+c.dataset.id;if(location.hash===h)route();else location.hash=h;return true};
+  $.onclick=e=>{goChip(e.target)};
+  $.onkeydown=e=>{if(e.key==='Enter')goChip(e.target)};
 }
 
 const cache={};
@@ -113,9 +116,9 @@ async function profile(id){
       <div class="panel"><h2>KDA por partida</h2><div class="ch" id="c1"></div></div>
       <div class="panel"><h2>Vitórias por herói</h2><div class="ch" id="c2"></div></div>
     </div>
-    <div class="panel"><h2>Heróis</h2><div class="tw"><table class="t"><tr><th>Herói</th><th>Partidas</th><th>Vitórias</th><th>K / D / A médios</th><th>KDA</th></tr>
+    <div class="panel"><h2>Heróis</h2><div class="tbw"><table class="t"><tr><th>Herói</th><th>Partidas</th><th>Vitórias</th><th>K / D / A médios</th><th>KDA</th></tr>
       ${hs.map(h=>`<tr><td>${heroCell(d.heroes,h.hero)}</td><td>${h.n}</td><td>${pct(h.wr)}</td><td>${f1(h.k/h.n)} / ${f1(h.d/h.n)} / ${f1(h.a/h.n)}</td><td>${f2(h.kda)}</td></tr>`).join('')}</table></div></div>
-    <div class="panel"><h2>Histórico</h2><div class="tw"><table class="t"><tr><th>Data</th><th>Herói</th><th>Resultado</th><th>K / D / A</th><th>KDA</th><th>Souls</th><th>Duração</th><th>Partida</th></tr>
+    <div class="panel"><h2>Histórico</h2><div class="tbw"><table class="t"><tr><th>Data</th><th>Herói</th><th>Resultado</th><th>K / D / A</th><th>KDA</th><th>Souls</th><th>Duração</th><th>Partida</th></tr>
       ${ms.map(m=>`<tr><td>${day(m.t)}</td><td>${heroCell(d.heroes,m.hero)}</td><td class="${m.won==null?'u':m.won?'w':'l'}">${m.won==null?'?':m.won?'Vitória':'Derrota'}</td><td>${m.k} / ${m.d} / ${m.a}</td><td>${f2(S.kda(m.k,m.d,m.a))}</td><td>${souls(m.nw)}</td><td>${dur(m.dur)}</td><td><a href="#dl/match/${esc(m.id)}">${esc(m.id)}</a></td></tr>`).join('')}</table></div></div>
     <div id="pextra"></div>
     <details class="raw"><summary>Dados brutos da API (para depurar)</summary><pre>${esc(JSON.stringify({perfil:GA.raw.profile,mmr:GA.raw.mmr,historico_primeiras_3:(GA.raw.history||[]).slice(0,3)},null,2))}</pre></details>`;
@@ -158,7 +161,7 @@ async function compare(a,b){
   <div class="cmp">${card(A)}${card(B)}</div>
   <p class="hint">Comparação das últimas ${N} partidas de cada um (ou menos, se houver menos).</p>
   <div class="cols"><div class="panel"><h2>Perfil de desempenho</h2><div class="ch" id="c1"></div></div>
-  <div class="panel"><h2>Números</h2><div class="tw"><table class="t"><tr><th></th><th>${esc(A.prof.name)}</th><th>${esc(B.prof.name)}</th></tr>
+  <div class="panel"><h2>Números</h2><div class="tbw"><table class="t"><tr><th></th><th>${esc(A.prof.name)}</th><th>${esc(B.prof.name)}</th></tr>
   ${rows.map(([n,g,f,low])=>{const x=g(sa),y=g(sb);const better=x==null||y==null||x===y?0:((x>y)!==!!low?1:2);return`<tr><td>${n}</td><td class="${better===1?'w':''}">${f(x)}</td><td class="${better===2?'w':''}">${f(y)}</td></tr>`}).join('')}</table></div></div></div>`;
   /* Radar relativo: cada eixo vai de 0 ao máximo do par (+20%). Percentis reais exigem dados globais (fase seguinte). */
   const ax=[['Vitórias',x=>(x.wr||0)*100],['KDA',x=>x.kda],['Kills',x=>x.k],['Assistências',x=>x.a],['Souls',x=>x.nw],['Consistência',x=>x.consistency||0]];
@@ -186,7 +189,7 @@ async function matchPage(id){
   const tname=t=>'Equipa '+(t+1);
   const tot=t=>teams[t].reduce((a,p)=>({k:a.k+p.k,d:a.d+p.d,a:a.a+p.a,nw:a.nw+p.nw}),{k:0,d:0,a:0,nw:0});
   const hasDmg=M.players.some(p=>p.dmg!=null);
-  const table=t=>`<div class="panel ${M.win===t?'winner':''}"><h2>${tname(t)}${M.win===t?' <span class="w">· Vitória</span>':M.win!=null?' <span class="u">· Derrota</span>':''}</h2><div class="tw"><table class="t">
+  const table=t=>`<div class="panel ${M.win===t?'winner':''}"><h2>${tname(t)}${M.win===t?' <span class="w">· Vitória</span>':M.win!=null?' <span class="u">· Derrota</span>':''}</h2><div class="tbw"><table class="t">
     <tr><th>Herói</th><th>Jogador</th><th>K / D / A</th><th>KDA</th><th>Souls</th><th>LH / DN</th>${hasDmg?'<th>Dano</th><th>Cura</th>':''}</tr>
     ${teams[t].map(p=>`<tr><td>${heroCell(H,p.hero)}</td><td>${p.id?`<a href="#dl/${esc(p.id)}">${esc(name(p))}</a>`:'Anónimo'}</td><td>${p.k} / ${p.d} / ${p.a}</td><td>${f2(S.kda(p.k,p.d,p.a))}</td><td>${souls(p.nw)}</td><td>${p.lh} / ${p.dn}</td>${hasDmg?`<td>${p.dmg==null?'–':souls(p.dmg)}</td><td>${p.heal==null?'–':souls(p.heal)}</td>`:''}</tr>`).join('')}
     <tr class="tot"><td colspan="2">Total</td><td>${tot(t).k} / ${tot(t).d} / ${tot(t).a}</td><td>${f2(S.kda(tot(t).k,tot(t).d,tot(t).a))}</td><td>${souls(tot(t).nw)}</td><td colspan="${hasDmg?3:1}"></td></tr></table></div></div>`;
@@ -256,7 +259,7 @@ async function liveList(){
       ms.forEach(m=>{liveCache[m.id]=m});
       ms.sort((a,b)=>(b.spectators||0)-(a.spectators||0)||((b.nw0||0)+(b.nw1||0))-((a.nw0||0)+(a.nw1||0)));
       document.getElementById('lres').innerHTML=ms.length?ms.slice(0,30).map(m=>liveCard(m,H)).join(''):`<div class="note">Nenhuma partida em direto${ids.length?' para esse jogador':''} neste momento.</div>`;
-      document.getElementById('lst').textContent=`${ms.length} partidas · atualizado às ${clock()} · atualiza sozinho a cada 20 s`;
+      document.getElementById('lst').textContent=`${ms.length} partidas · atualizado às ${clock()} · atualiza sozinho a cada 20 s`+(GA.assetErr?' · sem imagens dos heróis ('+GA.assetErr+')':'');
     }catch(e){if(my===tok)document.getElementById('lres').innerHTML=errBox(e)}
   };
   document.getElementById('lf').onsubmit=e=>{
@@ -281,7 +284,7 @@ async function liveDetail(id){
     const el=document.getElementById('lteams');if(!el)return;
     const has=Object.keys(st.players).length>0;
     const team=k=>m.players.filter(p=>(p.team===1?1:0)===k);
-    const tbl=k=>`<div class="panel"><h2>Equipa ${k+1} <span class="u">· ${souls(k?m.nw1:m.nw0)} souls${(k?m.badge1:m.badge0)!=null?' · '+esc(lbl(k?m.badge1:m.badge0)):''}</span></h2><div class="tw"><table class="t">
+    const tbl=k=>`<div class="panel"><h2>Equipa ${k+1} <span class="u">· ${souls(k?m.nw1:m.nw0)} souls${(k?m.badge1:m.badge0)!=null?' · '+esc(lbl(k?m.badge1:m.badge0)):''}</span></h2><div class="tbw"><table class="t">
       <tr><th>Herói</th><th>Jogador</th>${has?'<th>K / D / A</th><th>KDA</th><th>Souls</th><th>Dano</th>':''}</tr>
       ${team(k).map(p=>{const s=has?kdaOf(p):null;return`<tr><td>${heroCell(H,p.hero)}</td><td>${p.id?`<a href="#dl/${esc(p.id)}">${esc(nm(p,s))}</a>`:esc(nm(p,s))}</td>${has?(s&&s.k!=null?`<td>${s.k} / ${s.d??0} / ${s.a??0}</td><td>${f2(S.kda(s.k,s.d??0,s.a??0))}</td><td>${souls(s.nw)}</td><td>${s.dmg==null?'–':souls(s.dmg)}</td>`:'<td class="u">–</td><td class="u">–</td><td class="u">–</td><td class="u">–</td>'):''}</tr>`}).join('')}</table></div></div>`;
     el.innerHTML=`<div class="cols">${tbl(0)}${tbl(1)}</div>`;
@@ -348,6 +351,7 @@ function soon(){setNav('cs2');$.innerHTML=`<h1>CS2</h1><div class="soon">Em brev
 
 function route(){
   stopTimer();tok++;
+  $.onclick=null;$.onkeydown=null;
   disposeCharts();
   const p=location.hash.slice(1).split('/').filter(Boolean).map(decodeURIComponent);
   for(const h of (GA.routes||[])){const r=h(p);if(r)return r}

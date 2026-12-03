@@ -102,7 +102,7 @@ async function renderRec(el,ctx){
   if(ctx.alive&&!ctx.alive())return;
   const iname=id=>I[id]||('Item #'+id);
   const sub=a=>a.length?a.map(e=>hname(ctx.H,e)).join(', '):'';
-  const table=(rows,extra)=>rows.length?`<div class="tw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${extra?`<th>${extra}</th>`:''}</tr>
+  const table=(rows,extra)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${extra?`<th>${extra}</th>`:''}</tr>
     ${rows.map(r=>`<tr><td>${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${u.pct(r.wr)}</td><td>${r.m.toLocaleString('pt-PT')}</td><td>${mmss(r.t)}</td>${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>${r.why.length?' <span class="u">contra '+u.esc(sub(r.why))+'</span>':''}`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
   const phases=res.noTier
     ?`<h3>Jogo todo</h3><p class="hint">Não consegui ler o tier dos itens, por isso mostro os melhores por ordem média de compra.</p>${table(res.all)}`
@@ -184,7 +184,7 @@ GA.liveExtras=function(o){
     }
     pairs.sort((p,q)=>q.m-p.m);
     const nm=p=>(o.names[p.id])||('Jogador '+p.id);
-    box.innerHTML=pairs.length?`<div class="tw"><table class="t"><tr><th>Jogadores</th><th>Equipa</th><th>Partidas juntos</th><th>Vitórias juntos</th></tr>
+    box.innerHTML=pairs.length?`<div class="tbw"><table class="t"><tr><th>Jogadores</th><th>Equipa</th><th>Partidas juntos</th><th>Vitórias juntos</th></tr>
       ${pairs.map(p=>`<tr><td>${u.esc(nm(p.a))} ↔ ${u.esc(nm(p.b))}</td><td>${(p.a.team===1?2:1)}</td><td>${p.m}</td><td>${u.pct(p.m?p.w/p.m:null)}</td></tr>`).join('')}</table></div>`
       :`<div class="note">Sem duos prováveis (mínimo ${min} partidas juntos).${fail?' Alguns jogadores não puderam ser consultados.':''}</div>`;
   };
@@ -198,7 +198,7 @@ GA.profileExtras=function(id,el){
     const box=el.querySelector('#pmr');box.innerHTML='<div class="load">A carregar…</div>';
     try{
       const mates=(await DL().mateStats(id)).slice(0,10),pr=await DL().profiles(mates.map(m=>m.id));
-      box.innerHTML=mates.length?`<div class="tw"><table class="t"><tr><th>Jogador</th><th>Partidas juntos</th><th>Vitórias juntos</th></tr>
+      box.innerHTML=mates.length?`<div class="tbw"><table class="t"><tr><th>Jogador</th><th>Partidas juntos</th><th>Vitórias juntos</th></tr>
         ${mates.map(m=>`<tr><td><a href="#dl/${u.esc(m.id)}">${u.esc((pr[m.id]&&pr[m.id].name)||('Jogador '+m.id))}</a></td><td>${m.m}</td><td>${u.pct(m.m?m.w/m.m:null)}</td></tr>`).join('')}</table></div>`:'<div class="note">Sem dados.</div>';
     }catch(e){box.innerHTML=u.errBox(e)}
   };
