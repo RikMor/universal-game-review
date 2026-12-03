@@ -29,6 +29,7 @@ async function game(id){
  const g=GAMES.find(x=>x.id===id);if(!g)return home();
  let ps=[];try{ps=(await all()).filter(p=>p.game===id).sort((a,b)=>b.created-a.created)}catch(e){}
  $.innerHTML=`<span class="crumb" onclick="location.hash=''">← Jogos</span><h1>${g.name}</h1><p class="mut">Projetos e sessões de treino</p>
+ ${id==='deadlock'?`<a href="analytics.html" class="ghost" style="display:inline-block;margin-top:14px;padding:9px 16px;border:1px solid var(--line);border-radius:8px;color:var(--tx);text-decoration:none;font-size:14px">📊 Análise de jogadores</a>`:''}
  <div class="row" style="margin:18px 0"><input type="text" id="nm" placeholder="Nome do projeto (ex.: Mirage vs Team X)"><button onclick="create('${id}')">Novo projeto</button></div>
  ${ps.length?ps.map(p=>`<div class="proj" onclick="location.hash='${id}/${p.id}'"><div style="font-size:26px">${p.board?'🗺️':p.blob?'🎞️':'📁'}</div><div class="n"><div>${esc(p.name)}</div><div class="mut" style="font-size:13px">${p.fileName?esc(p.fileName):p.board?'Quadro tático · '+esc((p.boardMap||'').replace('de_','')):'Sem ficheiro'} · ${p.markers.length} marcadores · ${new Date(p.created).toLocaleDateString('pt-PT')}</div></div><button class="ghost" onclick="event.stopPropagation();rm('${id}','${p.id}')">Apagar</button></div>`).join(''):`<div class="note">Ainda não tens projetos de ${g.name}. Cria o primeiro acima.</div>`}`;
 }
