@@ -2,7 +2,7 @@
    bloquear a Deadlock API por CORS.
    1. dash.cloudflare.com → Workers & Pages → Create → Hello World → Edit code → cola este ficheiro → Deploy.
    2. Troca ALLOWED pelo endereço do teu site (sem barra no fim).
-   3. Copia o endereço do Worker para js/analytics/config.js (campo proxy).
+   3. Copia o endereço do Worker para js/dl/config.js (campo proxy).
    Só aceita GET e só reencaminha para as duas origens abaixo. */
 const ALLOWED = 'https://O-TEU-UTILIZADOR.github.io';
 const TARGETS = { '/dl/': 'https://api.deadlock-api.com/', '/assets/': 'https://assets.deadlock-api.com/' };
