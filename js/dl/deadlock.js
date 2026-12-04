@@ -147,8 +147,11 @@ function normMatch(r){
   return{id:r.match_id,hero:r.hero_id,t:(r.start_time||0)*1000,dur:r.match_duration_s||0,
     k:r.player_kills??0,d:r.player_deaths??0,a:r.player_assists??0,nw:r.net_worth??0,lh:r.last_hits??0,dn:r.denies??0,won,mode:r.match_mode,mk:modeKey(r.match_mode,r.game_mode)};
 }
-async function history(id){
-  const j=arr(await get('api','/v1/players/'+id+'/match-history','history'));
+async function history(id,fresh){
+  let j;
+  /* fresh: pede à API para ir buscar as partidas mais recentes (force_refetch); se falhar, usa o pedido normal */
+  if(fresh){try{j=arr(await get('api','/v1/players/'+id+'/match-history?force_refetch=true','history'))}catch(e){}}
+  if(!j)j=arr(await get('api','/v1/players/'+id+'/match-history','history'));
   return j.map(normMatch).sort((a,b)=>b.t-a.t);
 }
 

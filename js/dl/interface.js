@@ -165,16 +165,24 @@ async function profile(id){
     const last=d.hist[0],lastEnd=last?last.t+(last.dur||0)*1000:0;
     const txt=ST.s==='check'?'<i class="dot"></i> A verificar…'
       :ST.s==='play'?`<i class="dot on"></i> <b>A jogar</b> · <a href="#dl/live/${esc(ST.mid)}">partida ${esc(ST.mid)}</a> ${modeBadge(ST.mk)}`
-      :ST.s==='off'?`<i class="dot"></i> <b>Fora de partida</b>${lastEnd?' · última partida '+ago(lastEnd):''}`
+      :ST.s==='off'?`<i class="dot"></i> <b>Fora de partida</b>${lastEnd?` · última partida registada ${ago(lastEnd)} <span class="u" style="cursor:help" title="Última partida que a API tem deste jogador (${esc(day(last.t))}). A API pode demorar horas ou dias a registar partidas recentes; carrega em ↻ para tentar atualizar.">ⓘ</span>`:''}`
       :'<i class="dot warn"></i> Não foi possível verificar';
     el.innerHTML=`<span class="pst">${txt}</span><button type="button" class="rfs${ST.s==='check'?' spin':''}" id="rfs" title="Atualizar estado" aria-label="Atualizar estado">↻</button>`;
-    document.getElementById('rfs').onclick=checkStatus;
+    document.getElementById('rfs').onclick=refresh;
   };
   const checkStatus=async()=>{
     if(busy)return;busy=true;
     ST={s:'check'};paintStatus();
     try{const r=await DL.active([id]);ST=r.length?(liveCache[r[0].id]=r[0],{s:'play',mid:r[0].id,mk:r[0].mk}):{s:'off'}}catch(e){ST={s:'err'}}
     busy=false;paintStatus();
+  };
+
+  /* ↻ atualiza o estado e volta a pedir as partidas mais recentes à API */
+  const refresh=async()=>{
+    if(busy)return;
+    ST={s:'check'};paintStatus();
+    try{const h=await DL.history(id,true);if(h.length)d.hist=h}catch(e){}
+    draw();checkStatus();
   };
 
   /* ---- rank atual ---- */
@@ -196,11 +204,13 @@ async function profile(id){
   const recentHTML=()=>{
     const r=pool.slice(0,20);if(!r.length)return'';
     const s=S.summarize(r),l=s.known-s.wins,p=s.wr==null?0:Math.round(s.wr*100);
-    const hh=S.byHero(r).slice(0,3);
+    const all=S.byHero(r),top=all.slice(0,5),rest=all.slice(5);
+    const rows=top.map(h=>`<div class="rr">${heroCell(d.heroes,h.hero)}<span class="rw">${pct(h.wr)} <small class="u">(${h.wins}V / ${h.known-h.wins}D)</small></span><span class="rk">${f2(h.kda)} KDA</span></div>`);
+    if(rest.length){const ids=new Set(rest.map(h=>h.hero)),o=S.summarize(r.filter(m=>ids.has(m.hero)));rows.push(`<div class="rr"><span class="u">Outros (${rest.length} ${rest.length>1?'heróis':'herói'})</span><span class="rw">${pct(o.wr)} <small class="u">(${o.wins}V / ${o.known-o.wins}D)</small></span><span class="rk">${f2(o.kda)} KDA</span></div>`)}
     return `<div class="panel"><h2>Últimas ${r.length} partidas <span class="u hv">${s.wins}V ${l}D</span></h2>
       <div class="rcg"><div class="donut" style="--p:${p}"><b>${s.wr==null?'–':p+'%'}</b></div>
       <div class="rcs"><span class="u">${f1(s.k)} / ${f1(s.d)} / ${f1(s.a)}</span><b>${f2(s.kda)}<small> KDA</small></b><span class="u">por partida</span></div></div>
-      <div class="rhl">${hh.map(h=>`<div class="rr">${heroCell(d.heroes,h.hero)}<span class="rw">${pct(h.wr)} <small class="u">(${h.wins}V / ${h.known-h.wins}D)</small></span><span class="rk">${f2(h.kda)} KDA</span></div>`).join('')}</div></div>`;
+      <div class="rhl">${rows.join('')}</div></div>`;
   };
 
   /* ---- heróis mais jogados ---- */
