@@ -328,6 +328,7 @@ async function liveList(){
   const my=tok;let ids=[];
   $.innerHTML=`<h1>Partidas em direto</h1><p class="mut">${DELAY}</p>
   <form class="search" id="lf"><input type="text" id="lq" placeholder="Filtrar por jogador (Steam ID ou link do perfil) — vazio mostra as principais" autocomplete="off" aria-label="Filtrar por jogador"><button>Procurar</button></form>
+  <form class="search" id="lid"><input type="text" id="lidq" placeholder="ID da partida (canto inferior direito do jogo, 'PARTIDA: …')" autocomplete="off" aria-label="ID da partida"><button>Abrir partida</button></form>
   <div class="mpills" id="lmodes" role="group" aria-label="Modo de jogo"></div>
   <p class="hint" id="lst"></p><div id="lres" class="lgrid"><div class="load">A carregar…</div></div>`;
   let all=[],HH={},lm=lsGet('ga_lmode','all');
@@ -356,6 +357,7 @@ async function liveList(){
     if(v&&!p.id){document.getElementById('lres').innerHTML=`<div class="err"><b>Usa um Steam ID</b>Aqui o filtro aceita SteamID64, ID da conta, [U:1:n] ou link steamcommunity.com/profiles/…</div>`;return}
     ids=p.id?[p.id]:[];refresh();
   };
+  document.getElementById('lid').onsubmit=e=>{e.preventDefault();const v=document.getElementById('lidq').value.replace(/\D/g,'');if(v)location.hash='#dl/live/'+v};
   refresh();
   timer=setInterval(()=>{if(!document.hidden)refresh()},20000);
 }
@@ -363,7 +365,7 @@ async function liveList(){
 async function liveDetail(id){
   setNav('live');
   const my=tok,pts=[],st={players:{},n:0,raw:[],status:'a ligar…',err:''};
-  let H={},done=false,lastM=null,dirty=false,extras=false;
+  let H={},done=false,lastM=null,dirty=false,extras=false,startT=0;
   $.innerHTML=`<span class="crumb" onclick="location.hash='#dl/live'">← Partidas em direto</span><div id="ld"><div class="load">A carregar a partida…</div></div><div id="lextra"></div>`;
 
   const kdaOf=p=>{const v=Object.values(st.players);return v.find(x=>x.id&&p.id&&x.id===p.id)||v.find(x=>x.hero!=null&&x.hero===p.hero)||null};
@@ -398,12 +400,21 @@ async function liveDetail(id){
       const [ms,h]=await Promise.all([DL.active(ids),DL.heroes()]);
       if(my!==tok)return;
       H=h;
-      const m=ms.find(x=>String(x.id)===String(id));
+      let m=ms.find(x=>String(x.id)===String(id));
       const box=document.getElementById('ld');
       if(!m){
-        done=true;stopTimer();
-        box.innerHTML=`<div class="err"><b>Partida terminada ou fora da lista</b>Já não aparece nas partidas em direto. Quando a API a tiver processado, abre-se a análise completa.<br><a href="#dl/match/${esc(id)}">Abrir a análise da partida ${esc(id)}</a></div>`;
-        return;
+        /* Fora da lista da API: tenta montar a partida só com a transmissão (pelo ID). */
+        startStream();
+        const rec=Object.values(st.players).filter(x=>x.hero!=null);
+        if(rec.length>=2){
+          const sum=k=>rec.filter(x=>(x.team===1?1:0)===k).reduce((a,x)=>a+(x.nw||0),0);
+          m={id,t:lastM?lastM.t:(startT||Date.now()),dur:null,nw0:sum(0),nw1:sum(1),badge0:null,badge1:null,spectators:null,mode:null,mk:'?',
+            players:rec.map(x=>({id:x.id,hero:x.hero,team:x.team}))};
+          if(!startT)startT=Date.now();
+        }else{
+          box.innerHTML=`<div class="err"><b>A procurar a partida ${esc(id)}…</b>Não está na lista da API; a tentar ler a transmissão diretamente.<br><span class="u">Estado: ${esc(st.status)}${st.err?' ('+esc(st.err)+')':''}${st.n?' · '+st.n+' mensagens':''}</span><br>Entretanto podes usar a <a href="#dl/manual">Equipa manual</a>.<details class="raw"><summary>Mensagens da transmissão (para depurar)</summary><pre>${esc(st.raw.join('\n\n'))}</pre></details></div>`;
+          return;
+        }
       }
       liveCache[m.id]=m;lastM=m;
       const need=m.players.map(p=>p.id).filter(i=>i&&!nameCache[i]);
