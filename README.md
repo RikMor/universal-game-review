@@ -41,6 +41,9 @@ Plataforma pessoal de análise, revisão e treino de videojogos. Corre 100% no n
 - **Revisão coach → aluno (Guardar / Abrir)**: no cabeçalho, ao lado de "Dados guardados localmente no teu dispositivo" (só aparecem dentro de uma demo ou quadro). O coach faz os desenhos, notas e maquetes e carrega em **Guardar**: é descarregado um ficheiro pequeno `nome_mapa_data.ugr.json` com tudo o que fez (desenhos, notas com maquete anexada, maquetes por ronda e a ordem/números dos jogadores). O aluno abre o **mesmo projeto com a mesma demo** (ou um quadro tático, se a revisão for de um quadro), carrega em **Abrir** e escolhe o ficheiro. Se o aluno já tiver notas/desenhos, é perguntado se quer juntá-los (não duplica ao importar duas vezes). Se o ficheiro for de outra demo ou outro mapa, avisa antes de importar. A demo em si não vai no ficheiro (é grande): o aluno tem de ter a mesma `.dem`.
 - Radares incluídos para 25 mapas (ver `assets/radars/radars.json`).
 
+- **Deadlock — menu Jogador / Coach** (`index.html#deadlock`): duas cartas; *Jogador* (perfil, pesquisa, partida ao vivo, equipa manual, meta e builds) e *Coach* (analisar, comparar, ao vivo, equipa manual, meta + **Projetos e sessões de treino** com criar/ver projetos).
+- **Perfil do jogador (Deadlock)**: rank atual (com estimativa pela última ranked se a API não o tiver), últimas 20 partidas, 6 heróis mais jogados (com "ver todos"), histórico de 10 em 10 com detalhe das duas equipas ao clicar, partidas analisadas = todas por defeito.
+
 ## Ainda não existe
 
 - Deadlock (o `.dem` é Source 2, deve usar o mesmo parser; falta testar e ter o radar).

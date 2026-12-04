@@ -178,7 +178,7 @@ GA.liveExtras=function(o){
     <div class="tools"><label>Tu <select id="lme"><option value="">Escolhe o teu herói…</option>${players().map(p=>`<option value="${u.esc(p.hero)}">${u.esc(hname(o.H(),p.hero))} — ${u.esc((p.id&&o.names[p.id])||(p.id?'Jogador '+p.id:'Anónimo'))}</option>`).join('')}</select></label><div id="lfb" class="row"></div></div>
     <div id="lrec" class="note">Escolhe o teu herói para ver os itens.</div></div>
   <div class="panel"><h2>Duos e amigos</h2>
-    <p class="hint">Estimativa: cruza, para cada jogador, os companheiros com quem mais jogou. Dois da mesma equipa com muitas partidas juntas são provavelmente duo ou amigos. A API não indica quem entrou em grupo nesta partida.</p>
+    <p class="hint">Estimativa (automática): cruza, para cada jogador, os companheiros com quem mais jogou. Dois da mesma equipa com muitas partidas juntas são provavelmente duo ou amigos. A API não indica quem entrou em grupo nesta partida.</p>
     <div class="tools"><label>Mínimo de partidas juntos <select id="lmin"><option>5</option><option selected>10</option><option>20</option></select></label><button class="ghost" id="ldu" type="button">Procurar duos</button></div>
     <div id="ldr"></div></div>`;
   let me=null,seq=0;
@@ -234,6 +234,7 @@ GA.liveExtras=function(o){
       ${pairs.map(p=>`<tr><td>${u.esc(nm(p.a))} ↔ ${u.esc(nm(p.b))}</td><td>${(p.a.team===1?2:1)}</td><td>${p.m}</td><td>${u.pct(p.m?p.w/p.m:null)}</td></tr>`).join('')}</table></div>`
       :`<div class="note">Sem duos prováveis (mínimo ${min} partidas juntos).${fail?' Alguns jogadores não puderam ser consultados.':''}</div>`;
   };
+  el.querySelector('#ldu').click();
 };
 
 /* ---------- perfil: com quem joga ---------- */
@@ -249,6 +250,39 @@ GA.profileExtras=function(id,el){
     }catch(e){box.innerHTML=u.errBox(e)}
   };
 };
+
+/* ---------- amigos / duos: deteção automática e ícone colorido ---------- */
+const FCOL=['#f59f00','#20c997','#e64980','#4dabf7','#9775fa','#94d82d'];
+/* players: [{id,team}]. Devolve {of:{id:{color,with:[{id,m}]}},pairs,groups}. Quem tem a mesma cor é amigo/duo (estimativa). */
+GA.friends=async function(players,o){
+  const min=(o&&o.min)||10,ps=(players||[]).filter(p=>p.id);
+  const mates={};
+  await pool(ps,3,async p=>{try{mates[p.id]=new Map((await DL().mateStats(p.id)).map(r=>[r.id,r]))}catch(e){}});
+  const par={};ps.forEach(p=>{par[p.id]=p.id});
+  const find=x=>par[x]===x?x:(par[x]=find(par[x]));
+  const pairs=[];
+  for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){
+    const a=ps[i],b=ps[j];
+    if((a.team===1?1:0)!==(b.team===1?1:0))continue;
+    const x=mates[a.id]&&mates[a.id].get(b.id),y=mates[b.id]&&mates[b.id].get(a.id);
+    const r=(x&&y)?(x.m>=y.m?x:y):(x||y);
+    if(r&&r.m>=min){pairs.push({a:a.id,b:b.id,m:r.m,w:r.w});par[find(a.id)]=find(b.id)}
+  }
+  const roots=[...new Set(pairs.map(r=>find(r.a)))],of={};
+  roots.forEach((r,i)=>{
+    const color=FCOL[i%FCOL.length];
+    ps.filter(p=>find(p.id)===r&&pairs.some(q=>q.a===p.id||q.b===p.id)).forEach(p=>{
+      of[p.id]={color,with:pairs.filter(q=>q.a===p.id||q.b===p.id).map(q=>({id:q.a===p.id?q.b:q.a,m:q.m}))};
+    });
+  });
+  return{of,pairs,groups:roots.length};
+};
+GA.friendIcon=function(fr,id,nameOf){
+  const f=fr&&fr.of&&fr.of[id];if(!f)return'';
+  const t='Amigos/duo (estimativa) com '+f.with.map(w=>(nameOf&&nameOf(w.id))||('Jogador '+w.id)).join(', ')+' · '+f.with.map(w=>w.m).join('/')+' partidas juntos';
+  return `<span class="fico" style="color:${f.color}" title="${U().esc(t)}"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-label="amigos"><circle cx="8" cy="8" r="3.4"/><circle cx="16.5" cy="9" r="2.9"/><path d="M2 20c0-3.6 2.7-6 6-6s6 2.4 6 6z"/><path d="M14.6 14.4c.6-.2 1.3-.3 1.9-.3 3 0 5.5 2 5.5 5.2 0 .4-.3.7-.7.7h-5.6c0-2.2-.4-4-1.1-5.6z" opacity=".8"/></svg></span>`;
+};
+GA.friendLegend=fr=>fr&&fr.groups?`<span class="frl"><b>Amigos / duos</b> (estimativa pelas partidas juntos): os jogadores com o mesmo ícone colorido jogam juntos — ${[...new Set(Object.values(fr.of).map(f=>f.color))].map(c=>`<span class="fico" style="color:${c}"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="8" cy="8" r="3.4"/><circle cx="16.5" cy="9" r="2.9"/><path d="M2 20c0-3.6 2.7-6 6-6s6 2.4 6 6z"/></svg></span>`).join(' ')}</span>`:'';
 
 GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom};
 })();

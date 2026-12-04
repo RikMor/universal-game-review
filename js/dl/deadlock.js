@@ -82,12 +82,52 @@ function badge(v){
   const tier=Math.floor(v/10),div=v%10;
   return TIERS[tier]?TIERS[tier]+(div?' '+div:''):('Rank '+v);
 }
+/* Rank atual. Consoante o endpoint, a API devolve o badge em "rank" (ex. 83) ou em "division" + "division_tier". */
+const badgeOf=r=>{
+  if(!r||typeof r!=='object')return 0;
+  let v=Number(r.rank);
+  if(!(v>0)){const d=Number(r.division),t=Number(r.division_tier);if(d>0)v=d*10+(t>0?t:0)}
+  return v>0?v:0;
+};
+const rankObj=(v,r,approx)=>{
+  const tier=Math.floor(v/10),div=v%10;
+  return TIERS[tier]?{raw:v,tier,div,name:TIERS[tier],label:badge(v),score:r&&r.player_score!=null?r.player_score:null,approx:!!approx}:null;
+};
 async function rank(id){
-  const rows=arr(await get('api','/v1/players/mmr?account_ids='+id,'mmr'));
-  if(!rows.length)return null;
-  const r=rows.slice().sort((a,b)=>(b.start_time||0)-(a.start_time||0))[0];
-  const v=Number(r.rank??r.division_tier),label=badge(v);
-  return label?{raw:v,label,score:r.player_score??null}:null;
+  const latest=rows=>arr(rows).filter(x=>x&&typeof x==='object').sort((a,b)=>(b.start_time||0)-(a.start_time||0));
+  let r=null;
+  try{r=latest(await get('api','/v1/players/mmr?account_ids='+id,'mmr')).find(x=>badgeOf(x)>0)}catch(e){}
+  if(!r){try{r=latest(await get('api','/v1/players/'+id+'/mmr-history','mmr-history')).find(x=>badgeOf(x)>0)}catch(e){}}
+  return r?rankObj(badgeOf(r),r,false):null;
+}
+/* Plano B quando a API não tem o rank do jogador: média de rank da equipa na última partida ranked (aproximação). */
+async function rankEstimate(id,hist){
+  const m=(hist||[]).find(x=>x.mk==='ranked');
+  if(!m)return null;
+  const j=await get('api','/v1/matches/'+m.id+'/metadata','match-rank');
+  const mi=(j&&j.match_info)||j||{};
+  const me=arr(mi.players).find(p=>Number(p.account_id)===Number(id));
+  if(!me)return null;
+  const v=Math.round(Number(teamNum(me.team)===1?mi.average_badge_team1:mi.average_badge_team0));
+  return v>0?rankObj(v,null,true):null;
+}
+/* Emblemas oficiais dos ranks (se a API de assets os devolver; senão a interface desenha um emblema simples). */
+let rkImgs=null;
+async function rankImages(){
+  if(rkImgs)return rkImgs;
+  const hit=lcGet('rk:img',24*3600e3);
+  if(hit&&Object.keys(hit).length)return rkImgs=hit;
+  const m={};
+  try{arr(await get('assets','/v2/ranks','ranks')).forEach(r=>{if(r&&r.tier!=null&&r.images&&typeof r.images==='object')m[r.tier]=r.images})}catch(e){}
+  if(Object.keys(m).length)lcSet('rk:img',m);
+  return rkImgs=m;
+}
+function rankImg(im,div){
+  im=im||{};
+  const ks=Object.keys(im).filter(k=>typeof im[k]==='string'&&/^https:\/\//.test(im[k]));
+  const pick=re=>ks.find(k=>re.test(k));
+  const k=(div&&pick(new RegExp('large.*(subrank|sub_rank|tier)_?'+div+'(?!\\d)','i')))||pick(/^large(_webp)?$/)||pick(/large/)||ks[0];
+  return k?im[k]:'';
 }
 /* Modo de jogo: a API devolve match_mode (Unranked/Ranked/…) e game_mode (Normal/Street Brawl), em número ou texto. */
 const MODES={ranked:'Ranked',unranked:'Normal',brawl:'Street Brawl',private:'Sala privada',bots:'Contra bots',other:'Outro','?':'Desconhecido'};
@@ -358,5 +398,5 @@ async function items(){
   return map;
 }
 
-GA.deadlock={MODES,modeKey,parseId,toSteam64,searchName,profile,profiles,rank,badge,history,match,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
+GA.deadlock={MODES,TIERS,modeKey,parseId,toSteam64,searchName,profile,profiles,rank,rankEstimate,rankImages,rankImg,badge,history,match,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
 })();

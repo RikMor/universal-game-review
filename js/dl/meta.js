@@ -105,8 +105,11 @@ async function manual(){
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
   const ids=Object.keys(H).map(Number).sort((a,b)=>R().hname(H,a).localeCompare(R().hname(H,b)));
   const used=()=>new Set([...S.a,...S.b].filter(Boolean));
-  const opts=(cur)=>{const us=used();return`<option value="">— escolher herói —</option>`+ids.map(h=>`<option value="${h}" ${String(h)===cur?'selected':''} ${us.has(String(h))&&String(h)!==cur?'disabled':''}>${u.esc(R().hname(H,h))}</option>`).join('')};
-  const col=(t,title,color)=>`<div class="panel"><h2 style="color:${color}">${title}</h2>${S[t].map((c,i)=>`<div class="tools"><label>${t==='a'?(i===0?'Eu':'Aliado '+(i+1)):'Inimigo '+(i+1)}<select data-t="${t}" data-i="${i}">${opts(c)}</select></label></div>`).join('')}</div>`;
+  const norm0=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const hn=h=>R().hname(H,h);
+  const hicon=h=>H[h]&&u.img(H[h].icon)?`<img src="${u.esc(u.img(H[h].icon))}" alt="" loading="lazy">`:'<span class="cbp"></span>';
+  /* caixa de escrita com sugestões: escreves e aparecem os heróis que combinam (sem os já escolhidos) */
+  const col=(t,title,color)=>`<div class="panel"><h2 style="color:${color}">${title}</h2>${S[t].map((c,i)=>`<div class="tools"><label>${t==='a'?(i===0?'Eu':'Aliado '+(i+1)):'Inimigo '+(i+1)}<div class="cb" data-t="${t}" data-i="${i}">${c?hicon(c):''}<input type="text" class="cbi" autocomplete="off" spellcheck="false" placeholder="Escreve o nome do herói…" value="${c?u.esc(hn(c)):''}" aria-label="Herói"><button type="button" class="cbx" tabindex="-1" title="Limpar" aria-label="Limpar" ${c?'':'hidden'}>×</button><div class="cbl" role="listbox" hidden></div></div></label></div>`).join('')}</div>`;
   document.getElementById('mn').innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px"><div id="ma"></div><div id="mb"></div></div>
     <div class="tools"><button class="ghost" id="mclr" type="button">Limpar tudo</button></div>
     <div class="panel"><h2>Itens recomendados</h2><div class="tools"><div id="mf" class="row"></div></div><div id="mr" class="note">Escolhe o teu herói (primeira caixa, "Eu") para ver os itens.</div></div>`;
@@ -121,8 +124,37 @@ async function manual(){
   const paint=()=>{
     document.getElementById('ma').innerHTML=col('a','A minha equipa','#7c3aed');
     document.getElementById('mb').innerHTML=col('b','Equipa inimiga','#e8590c');
-    document.querySelectorAll('#mn select[data-t]').forEach(sel=>sel.onchange=()=>{
-      S[sel.dataset.t][Number(sel.dataset.i)]=sel.value;save();paint();run();
+    document.querySelectorAll('#mn .cb').forEach(box=>{
+      const t=box.dataset.t,i=Number(box.dataset.i),inp=box.querySelector('.cbi'),list=box.querySelector('.cbl'),clr=box.querySelector('.cbx');
+      let act=-1,cur=[];
+      const close=()=>{list.hidden=true;act=-1};
+      const pick=h=>{
+        S[t][i]=String(h);save();
+        const order=[['a',0],['a',1],['a',2],['a',3],['a',4],['a',5],['b',0],['b',1],['b',2],['b',3],['b',4],['b',5]];
+        const nx=order.find(([tt,ii])=>!S[tt][ii]);
+        paint();run();
+        if(nx){const el=document.querySelector('#mn .cb[data-t="'+nx[0]+'"][data-i="'+nx[1]+'"] .cbi');if(el)el.focus()}
+      };
+      const show=(all)=>{
+        const q=norm0(inp.value.trim()),us=used();
+        cur=ids.filter(h=>!us.has(String(h))||String(h)===S[t][i]).filter(h=>all||!q||norm0(hn(h)).includes(q));
+        if(!all&&q)cur.sort((x,y)=>(norm0(hn(y)).startsWith(q)-norm0(hn(x)).startsWith(q))||hn(x).localeCompare(hn(y)));
+        act=cur.length&&!all&&q?0:-1;
+        list.innerHTML=cur.length?cur.map((h,k)=>`<div class="cbo${k===act?' on':''}" role="option" data-h="${h}">${hicon(h)}<span>${u.esc(hn(h))}</span></div>`).join(''):'<div class="cbn">Nenhum herói com esse nome</div>';
+        list.hidden=false;
+      };
+      const mark=()=>{[...list.querySelectorAll('.cbo')].forEach((el,k)=>el.classList.toggle('on',k===act));const el=list.querySelector('.cbo.on');if(el)el.scrollIntoView({block:'nearest'})};
+      inp.onfocus=()=>{inp.select();show(!!S[t][i])};
+      inp.oninput=()=>show(false);
+      inp.onkeydown=e=>{
+        if(e.key==='ArrowDown'){e.preventDefault();if(list.hidden)show(false);else{act=Math.min(cur.length-1,act+1);mark()}}
+        else if(e.key==='ArrowUp'){e.preventDefault();act=Math.max(0,act-1);mark()}
+        else if(e.key==='Enter'){e.preventDefault();const h=cur[act>=0?act:0];if(h!=null&&!list.hidden)pick(h)}
+        else if(e.key==='Escape'){inp.value=S[t][i]?hn(S[t][i]):'';close();inp.blur()}
+      };
+      inp.onblur=()=>{setTimeout(()=>{close();inp.value=S[t][i]?hn(S[t][i]):''},120)};
+      list.onmousedown=e=>{e.preventDefault();const o=e.target.closest('.cbo');if(o)pick(o.dataset.h)};
+      clr.onmousedown=e=>{e.preventDefault();S[t][i]='';save();paint();run();const el=document.querySelector('#mn .cb[data-t="'+t+'"][data-i="'+i+'"] .cbi');if(el)el.focus()};
     });
   };
   document.getElementById('mclr').onclick=()=>{S={a:norm(),b:norm()};save();paint();run()};
@@ -144,7 +176,7 @@ async function heroPage(id){
     <div><h1>${u.esc(R().hname(H,id))}</h1><div class="meta">${hr?`${u.pct(hr.w/hr.m)} de vitórias · ${hr.m.toLocaleString('pt-PT')} partidas (com os filtros abaixo)`:''}</div></div></div>
     <div class="panel"><h2>Itens recomendados</h2>
       <div class="tools"><div id="hf" class="row"></div></div>
-      <div class="tools"><label>Contra <select id="he"><option value="">Escolhe um herói inimigo…</option>${ids.map(h=>`<option value="${h}">${u.esc(R().hname(H,h))}</option>`).join('')}</select></label><div id="hc" class="chips"></div></div>
+      <div class="tools"><label>Contra <div class="cb" id="hcb"><input type="text" class="cbi" autocomplete="off" spellcheck="false" placeholder="Escreve o nome de um herói inimigo…" aria-label="Herói inimigo"><div class="cbl" role="listbox" hidden></div></div></label><div id="hc" class="chips"></div></div>
       <div id="hr"></div></div>`;
   let seq=0;
   const run=()=>{const s=++seq;R().renderRec(document.getElementById('hr'),{heroId:id,enemies:enemies.slice(),filters:R().getFilters(),H,alive:()=>my===u.tok()&&s===seq})};
@@ -153,11 +185,31 @@ async function heroPage(id){
     c.innerHTML=enemies.map(e=>`<span class="chip x" data-e="${e}" tabindex="0" title="Remover">${u.esc(R().hname(H,e))} ✕</span>`).join('');
     c.querySelectorAll('.chip').forEach(ch=>{const go=()=>{enemies.splice(enemies.indexOf(Number(ch.dataset.e)),1);chips();run()};ch.onclick=go;ch.onkeydown=e=>{if(e.key==='Enter')go()}});
   };
-  document.getElementById('he').onchange=e=>{
-    const v=Number(e.target.value);e.target.value='';
-    if(!v||enemies.includes(v)||enemies.length>=6)return;
-    enemies.push(v);chips();run();
+  /* caixa de escrita com sugestões: escreves, escolhes e o herói entra nos inimigos */
+  const nz=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const hn=h=>R().hname(H,h),hic=h=>H[h]&&u.img(H[h].icon)?`<img src="${u.esc(u.img(H[h].icon))}" alt="" loading="lazy">`:'<span class="cbp"></span>';
+  const inp=document.querySelector('#hcb .cbi'),list=document.querySelector('#hcb .cbl');
+  let act=-1,cur=[];
+  const close=()=>{list.hidden=true;act=-1};
+  const add=h=>{h=Number(h);if(!h||enemies.includes(h)||enemies.length>=6)return;enemies.push(h);chips();run();inp.value='';show()};
+  const show=()=>{
+    const q=nz(inp.value.trim());
+    cur=ids.filter(h=>!enemies.includes(h)&&(!q||nz(hn(h)).includes(q)));
+    if(q)cur.sort((x,y)=>(nz(hn(y)).startsWith(q)-nz(hn(x)).startsWith(q))||hn(x).localeCompare(hn(y)));
+    act=q&&cur.length?0:-1;
+    list.innerHTML=enemies.length>=6?'<div class="cbn">Máximo de 6 inimigos: remove um para adicionar outro.</div>':cur.length?cur.map((h,k)=>`<div class="cbo${k===act?' on':''}" role="option" data-h="${h}">${hic(h)}<span>${u.esc(hn(h))}</span></div>`).join(''):'<div class="cbn">Nenhum herói com esse nome</div>';
+    list.hidden=false;
   };
+  const mark=()=>{[...list.querySelectorAll('.cbo')].forEach((el,k)=>el.classList.toggle('on',k===act));const el=list.querySelector('.cbo.on');if(el)el.scrollIntoView({block:'nearest'})};
+  inp.onfocus=show;inp.oninput=show;
+  inp.onkeydown=e=>{
+    if(e.key==='ArrowDown'){e.preventDefault();if(list.hidden)show();else{act=Math.min(cur.length-1,act+1);mark()}}
+    else if(e.key==='ArrowUp'){e.preventDefault();act=Math.max(0,act-1);mark()}
+    else if(e.key==='Enter'){e.preventDefault();const h=cur[act>=0?act:0];if(h!=null&&!list.hidden)add(h)}
+    else if(e.key==='Escape'){inp.value='';close();inp.blur()}
+  };
+  inp.onblur=()=>setTimeout(()=>{close();inp.value=''},120);
+  list.onmousedown=e=>{e.preventDefault();const o=e.target.closest('.cbo');if(o)add(o.dataset.h)};
   R().filterBar(document.getElementById('hf'),run);
   run();
 }

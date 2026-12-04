@@ -25,26 +25,61 @@ function home(){
  <div class="note"><b>Sobre as demos 3D.</b> As demos <code>.dem</code> do CS2 são lidas localmente no navegador e mostradas num radar 2D (beta). A vista 3D e o Deadlock vêm a seguir. Gravações em vídeo funcionam em qualquer jogo.</div>`;
 }
 
-async function game(id){
+const lsMe=()=>{try{return Number(localStorage.getItem('ga_me'))||null}catch(e){return null}};
+const DLM={
+ jogador:{c:'#7c3aed',ic:'🎮',t:'Jogador',d:'Para quem joga: vê o teu perfil e rank, acompanha a tua partida ao vivo e escolhe a build certa.',
+  items:()=>{const me=lsMe();return[
+   ['👤','O meu perfil',me?'O teu rank, estatísticas e histórico de partidas.':'Guarda o teu Steam ID e abre o teu perfil num clique.','analytics.html?modo=player#dl'+(me?'/'+me:'')],
+   ['🔎','Pesquisar jogador','Procura-te a ti ou a um amigo e vê o perfil e o histórico.','analytics.html?modo=player#dl'],
+   ['📡','Partida ao vivo','Vê a tua partida e recebe a build certa.','analytics.html?modo=player#dl/live'],
+   ['🛠️','Equipa manual','Escolhe os heróis à mão e recebe recomendações.','analytics.html?modo=player#dl/manual'],
+   ['📈','Meta e builds','Heróis e itens que mais vencem.','analytics.html?modo=player#dl/meta']]}},
+ coach:{c:'#e8590c',ic:'📋',t:'Coach',d:'Para treinar: analisa e compara jogadores, observa partidas ao vivo, estuda o meta e organiza projetos e sessões de treino.',
+  items:()=>[
+   ['🔎','Analisar jogador','Histórico, heróis, tendências e como joga.','analytics.html?modo=coach#dl'],
+   ['⚖️','Comparar jogadores','Dois jogadores lado a lado.','analytics.html?modo=coach#dl/comparar'],
+   ['📡','Partidas ao vivo','Observa uma partida e deteta duos.','analytics.html?modo=coach#dl/live'],
+   ['🛠️','Equipa manual','Escolhe os heróis à mão e recebe recomendações.','analytics.html?modo=coach#dl/manual'],
+   ['📈','Meta do jogo','Heróis e itens que mais vencem.','analytics.html?modo=coach#dl/meta']]}
+};
+const projList=(id,ps,g)=>ps.length?ps.map(p=>`<div class="proj" onclick="location.hash='${id}/${p.id}'"><div style="font-size:26px">${p.board?'🗺️':p.blob?'🎞️':'📁'}</div><div class="n"><div>${esc(p.name)}</div><div class="mut" style="font-size:13px">${p.fileName?esc(p.fileName):p.board?'Quadro tático · '+esc((p.boardMap||'').replace('de_','')):'Sem ficheiro'} · ${p.markers.length} marcadores · ${new Date(p.created).toLocaleDateString('pt-PT')}</div></div><button class="ghost" onclick="event.stopPropagation();rm('${id}','${p.id}')">Apagar</button></div>`).join(''):`<div class="note">Ainda não tens projetos de ${g.name}. Cria o primeiro acima.</div>`;
+
+function dlHub(g){
+ $.innerHTML=`<span class="crumb" onclick="location.hash=''">← Jogos</span><h1>${g.name}</h1><p class="mut">Como queres usar o site?</p>
+ <div class="hubs">${['jogador','coach'].map(k=>{const m=DLM[k];return`<a class="hcard" style="--hc:${m.c}" href="#deadlock/${k}"><h3><span>${m.ic}</span>${m.t}</h3><p>${m.d}</p>
+  <ul>${m.items().map(i=>`<li>${i[1]}</li>`).join('')}${k==='coach'?'<li>Projetos e sessões de treino</li>':''}</ul></a>`}).join('')}</div>`;
+}
+async function dlSub(g,sub){
+ const m=DLM[sub];let ps=[];
+ if(sub==='coach'){try{ps=(await all()).filter(p=>p.game==='deadlock').sort((a,b)=>b.created-a.created)}catch(e){}}
+ $.innerHTML=`<span class="crumb" onclick="location.hash='deadlock'">← ${g.name}</span>
+ <div class="hhead"><h1>${g.name}</h1><div class="hseg" role="group" aria-label="Modo">${['jogador','coach'].map(k=>`<a href="#deadlock/${k}" class="${k===sub?'on':''}" style="--hc:${DLM[k].c}">${DLM[k].ic} ${DLM[k].t}</a>`).join('')}</div></div>
+ <p class="mut">${m.d}</p>
+ <div class="tgrid" style="--hc:${m.c}">${m.items().map(i=>`<a class="tcard" href="${i[3]}"><div class="ic">${i[0]}</div><div><b>${i[1]}</b><span>${i[2]}</span></div></a>`).join('')}</div>
+ ${sub==='coach'?`<h2 class="sect">Projetos e sessões de treino</h2>
+ <div class="row" style="margin:12px 0 18px"><input type="text" id="nm" placeholder="Nome do projeto (ex.: Treino com o Ricardo)"><button onclick="create('deadlock')">Novo projeto</button></div>
+ ${projList('deadlock',ps,g)}`:''}`;
+}
+async function game(id,sub){
  const g=GAMES.find(x=>x.id===id);if(!g)return home();
+ if(id==='deadlock')return sub?dlSub(g,sub):dlHub(g);
  let ps=[];try{ps=(await all()).filter(p=>p.game===id).sort((a,b)=>b.created-a.created)}catch(e){}
  $.innerHTML=`<span class="crumb" onclick="location.hash=''">← Jogos</span><h1>${g.name}</h1><p class="mut">Projetos e sessões de treino</p>
- ${id==='deadlock'?`<div class="row" style="margin-top:14px"><a href="analytics.html?modo=player" class="ghost" style="display:inline-block;padding:9px 16px;border:1px solid var(--line);border-radius:8px;color:var(--tx);text-decoration:none;font-size:14px">🎮 Jogador — o meu perfil e a minha partida</a><a href="analytics.html?modo=coach" class="ghost" style="display:inline-block;padding:9px 16px;border:1px solid var(--line);border-radius:8px;color:var(--tx);text-decoration:none;font-size:14px">📋 Coach — analisar e comparar jogadores</a></div>`:''}
  <div class="row" style="margin:18px 0"><input type="text" id="nm" placeholder="Nome do projeto (ex.: Mirage vs Team X)"><button onclick="create('${id}')">Novo projeto</button></div>
- ${ps.length?ps.map(p=>`<div class="proj" onclick="location.hash='${id}/${p.id}'"><div style="font-size:26px">${p.board?'🗺️':p.blob?'🎞️':'📁'}</div><div class="n"><div>${esc(p.name)}</div><div class="mut" style="font-size:13px">${p.fileName?esc(p.fileName):p.board?'Quadro tático · '+esc((p.boardMap||'').replace('de_','')):'Sem ficheiro'} · ${p.markers.length} marcadores · ${new Date(p.created).toLocaleDateString('pt-PT')}</div></div><button class="ghost" onclick="event.stopPropagation();rm('${id}','${p.id}')">Apagar</button></div>`).join(''):`<div class="note">Ainda não tens projetos de ${g.name}. Cria o primeiro acima.</div>`}`;
+ ${projList(id,ps,g)}`;
 }
 async function create(g){const n=document.getElementById('nm').value.trim();if(!n)return;const id=Date.now().toString(36);try{await put({id,game:g,name:n,created:Date.now(),markers:[]})}catch(e){alert('Armazenamento local indisponível.')}location.hash=g+'/'+id}
-async function rm(g,id){if(confirm('Apagar este projeto?')){await del(id);try{const ks=await tx('readonly',s=>s.getAllKeys());for(const k of ks||[])if(String(k).startsWith(id+':'))await del(k)}catch(e){}game(g)}}
+async function rm(g,id){if(confirm('Apagar este projeto?')){await del(id);try{const ks=await tx('readonly',s=>s.getAllKeys());for(const k of ks||[])if(String(k).startsWith(id+':'))await del(k)}catch(e){}route()}}
 
 async function proj(gid,pid){
- const g=GAMES.find(x=>x.id===gid);let p;try{p=(await all()).find(x=>x.id===pid)}catch(e){}
- if(!p)return game(gid);
- if(p.board){$.innerHTML=`<div class="crumbbar"><span class="crumb" onclick="location.hash='${gid}'">← ${g.name}</span><span class="ttl">${esc(p.name)}</span></div><div id="dv"></div>`;demoBoard(p,document.getElementById('dv'));return}
+ const g=GAMES.find(x=>x.id===gid);const back=gid==='deadlock'?'deadlock/coach':gid;let p;try{p=(await all()).find(x=>x.id===pid)}catch(e){}
+ if(!p)return game(gid,gid==='deadlock'?'coach':undefined);
+ if(p.board){$.innerHTML=`<div class="crumbbar"><span class="crumb" onclick="location.hash='${back}'">← ${g.name}</span><span class="ttl">${esc(p.name)}</span></div><div id="dv"></div>`;demoBoard(p,document.getElementById('dv'));return}
  if(url){URL.revokeObjectURL(url);url=null}
  const save=()=>put(p);
  const isVid=p.blob&&(p.blob.type.startsWith('video')||/\.(mp4|webm|mkv|mov)$/i.test(p.fileName||''));
  if(isVid)url=URL.createObjectURL(p.blob);
- $.innerHTML=`<div class="crumbbar"><span class="crumb" onclick="location.hash='${gid}'">← ${g.name}</span><span class="ttl">${esc(p.name)}</span></div>
+ $.innerHTML=`<div class="crumbbar"><span class="crumb" onclick="location.hash='${back}'">← ${g.name}</span><span class="ttl">${esc(p.name)}</span></div>
  ${!p.blob?`<div class="note">Importa uma gravação (mp4/webm) ou uma demo (.dem), ou usa só o mapa como quadro tático.<br><br><input type="file" id="f" accept="video/*,.dem" style="display:none"><button onclick="document.getElementById('f').click()">Importar ficheiro</button>${gid==='cs2'?' <button class="ghost" id="bd">Usar só o mapa (quadro tático)</button>':''}</div>`:
  !isVid?`<div id="dv"><div class="note"><b>${esc(p.fileName)}</b> guardado (formato sem leitor).</div></div>`:
  `<div class="player"><div><video id="v" src="${url}" controls></video><div class="tl" id="tl"></div>
@@ -65,6 +100,6 @@ async function proj(gid,pid){
  const sp=document.getElementById('sp'),S=[1,.5,.25,2];let si=0;sp.onclick=()=>{si=(si+1)%S.length;v.playbackRate=S[si];sp.textContent='Velocidade '+S[si]+'×'}
 }
 
-function route(){$.className='';{const h=document.getElementById('rvh');if(h)h.style.display='none'}const [g,p]=location.hash.slice(1).split('/');if(!g)home();else if(!p)game(g);else proj(g,p)}
+function route(){$.className='';{const h=document.getElementById('rvh');if(h)h.style.display='none'}const [g,p]=location.hash.slice(1).split('/');if(!g)home();else if(!p)game(g);else if(g==='deadlock'&&(p==='jogador'||p==='coach'))game(g,p);else proj(g,p)}
 addEventListener('hashchange',route);
 open().then(d=>{db=d}).catch(()=>{}).finally(route);
