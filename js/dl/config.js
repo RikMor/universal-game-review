@@ -5,4 +5,4 @@ window.GA=window.GA||{};
 GA.config={proxy:'',
   /* Cópia de reserva no Firestore (só leitura). Preenche com os dados do teu projeto Firebase (ver LEIA-ME-FIREBASE.md).
      Estes dois valores são públicos por desenho: quem protege os dados são as regras em firestore.rules. */
-  firebase:{projectId:'',apiKey:''}};
+  firebase:{projectId:'universal-game-review',apiKey:'AIzaSyDKwNYxRGnMj8X-8INx-t2eeZBaeh8VyLU'}};
