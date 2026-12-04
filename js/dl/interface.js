@@ -33,7 +33,34 @@ function recents(){try{return JSON.parse(localStorage.getItem(RK)||'[]')}catch(e
 function addRecent(p){try{const r=recents().filter(x=>x.id!==p.id);r.unshift({id:p.id,name:p.name,avatar:p.avatar});localStorage.setItem(RK,JSON.stringify(r.slice(0,8)))}catch(e){}}
 
 /* ---------- ecrãs ---------- */
-function setNav(on){['dl','live','meta','cs2'].forEach(k=>{const e=document.getElementById('nav-'+k);if(e)e.className=on===k?'on':''})}
+const MODES=DL.MODES,mlabel=k=>MODES[k]||'Outro';
+const lsGet=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const ago=t=>{if(!t)return'';const m=Math.max(0,Math.round((Date.now()-t)/60000));return m<2?'agora mesmo':m<60?'há '+m+' min':m<1440?'há '+Math.round(m/60)+' h':'há '+Math.round(m/1440)+' dias'};
+const modeBadge=k=>k&&k!=='?'?`<span class="mb mb-${k}">${esc(mlabel(k))}</span>`:'';
+const MODE_KEY='ga_mode';
+const getMode=()=>{try{return localStorage.getItem(MODE_KEY)==='coach'?'coach':'player'}catch(e){return'player'}};
+const setMode=m=>{try{localStorage.setItem(MODE_KEY,m)}catch(e){}};
+const myId=()=>{try{return Number(localStorage.getItem('ga_me'))||null}catch(e){return null}};
+/* Dois menus: o jogador usa o site para si (o meu perfil, a minha partida, builds); o coach estuda os outros. */
+const MENU={
+  player:[['me','O meu perfil',()=>myId()?'#dl/'+myId():'#dl'],['dl','Pesquisar jogador',()=>'#dl'],['live','Partida ao vivo',()=>'#dl/live'],['meta','Meta e builds',()=>'#dl/meta']],
+  coach:[['dl','Analisar jogador',()=>'#dl'],['cmp','Comparar jogadores',()=>'#dl/comparar'],['live','Partidas ao vivo',()=>'#dl/live'],['meta','Meta do jogo',()=>'#dl/meta']]
+};
+function setNav(on){
+  const m=getMode();
+  if(on==='dl'&&m==='player'&&myId()&&location.hash==='#dl/'+myId())on='me';
+  document.body.dataset.mode=m;
+  document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+  const sn=document.getElementById('subnav');
+  if(sn)sn.innerHTML=MENU[m].map(([k,l,h])=>`<a href="${h()}" class="${on===k?'on':''}">${l}</a>`).join('');
+}
+try{const q=new URLSearchParams(location.search).get('modo');if(q==='coach'||q==='player')setMode(q==='coach'?'coach':'player')}catch(e){}
+document.querySelectorAll('#mode button').forEach(b=>{b.onclick=()=>{
+  setMode(b.dataset.m);
+  const h=(b.dataset.m==='player'&&myId())?'#dl/'+myId():'#dl';
+  if(location.hash===h)route();else location.hash=h;
+}});
 
 function errBox(e){
   if(e&&e.status===403)return`<div class="err"><b>Perfil privado</b>Este jogador tem os dados de jogo privados, por isso a API não os devolve.</div>`;
@@ -46,13 +73,29 @@ function errBox(e){
 function home(msg){
   setNav('dl');
   const rc=recents();
-  $.innerHTML=`<h1>Deadlock</h1><p class="mut">Pesquisa qualquer jogador e vê o perfil, o histórico e os gráficos.</p>
+  const mode=getMode(),me=myId();
+  const T=mode==='coach'
+    ?['Analisar jogador','Estuda um jogador: histórico, heróis, tendências e como joga contra cada equipa.']
+    :['Pesquisar jogador','Procura-te a ti ou a um amigo e vê o perfil, o histórico e os gráficos.'];
+  const Q=mode==='coach'
+    ?[['⚖️','Comparar jogadores','Dois jogadores lado a lado.','#dl/comparar'],['📡','Partidas ao vivo','Observa uma partida e deteta duos.','#dl/live'],['📈','Meta do jogo','Heróis e itens que mais vencem.','#dl/meta']]
+    :[['📡','Partida ao vivo','Vê a tua partida e recebe a build certa.','#dl/live'],['📈','Meta e builds','Heróis e itens que mais vencem.','#dl/meta']];
+  $.innerHTML=`<h1>${T[0]}</h1><p class="mut">${T[1]}</p>
+  ${mode==='player'?(me?`<a class="qcard" style="margin-top:18px" href="#dl/${me}"><div class="ic">👤</div><div><b>Abrir o meu perfil</b><span>O teu Steam ID já está guardado neste navegador.</span></div></a>`:`<form class="mefm" id="mf"><b>🎮 Guarda o teu Steam ID para teres o teu perfil à distância de um clique.</b><input type="text" id="mid" placeholder="SteamID64 ou link steamcommunity.com/profiles/…" aria-label="O meu Steam ID"><button>Guardar</button></form>`):''}
   <form class="search" id="sf"><input type="text" id="q" placeholder="Steam ID, link do perfil Steam ou nome" autocomplete="off" autofocus aria-label="Pesquisar jogador"><button>Pesquisar</button></form>
   <p class="hint">Aceita SteamID64, ID da conta, [U:1:n], steamcommunity.com/profiles/… ou um nome. Links com /id/nome (nome personalizado) não funcionam.</p>
   ${msg||''}
   <div id="res"></div>
-  <p><a href="#dl/live">Ver partidas em direto</a></p>
-  ${rc.length?`<h2>Pesquisados recentemente</h2><div class="chips">${rc.map(r=>`<div class="chip" tabindex="0" data-id="${esc(r.id)}">${img(r.avatar)?`<img class="av" src="${esc(img(r.avatar))}" alt="">`:`<span class="av"></span>`}${esc(r.name)}</div>`).join('')}</div>`:''}`;
+  <div class="qgrid">${Q.map(([i,t,d,h])=>`<a class="qcard" href="${h}"><div class="ic">${i}</div><div><b>${t}</b><span>${d}</span></div></a>`).join('')}</div>
+  ${rc.length?`<div id="rec"><div class="row" style="justify-content:space-between;margin:28px 0 12px"><h2 style="margin:0">Pesquisados recentemente</h2><button type="button" class="ghost" id="rclr" style="padding:5px 12px;font-size:13px">Limpar tudo</button></div><div class="chips">${rc.map(r=>`<div class="chip" tabindex="0" data-id="${esc(r.id)}">${img(r.avatar)?`<img class="av" src="${esc(img(r.avatar))}" alt="">`:`<span class="av"></span>`}${esc(r.name)}<button type="button" class="rx" data-rm="${esc(r.id)}" aria-label="Remover ${esc(r.name)} dos recentes" title="Remover">×</button></div>`).join('')}</div></div>`:''}`;
+  const mf=document.getElementById('mf');
+  if(mf)mf.onsubmit=ev=>{
+    ev.preventDefault();
+    const r=DL.parseId(document.getElementById('mid').value);
+    if(!r.id){document.getElementById('mid').value='';document.getElementById('mid').placeholder='ID inválido: usa o SteamID64 ou o link /profiles/…';return}
+    try{localStorage.setItem('ga_me',String(r.id))}catch(e){}
+    location.hash='#dl/'+r.id;
+  };
   document.getElementById('sf').onsubmit=async ev=>{
     ev.preventDefault();
     const p=DL.parseId(document.getElementById('q').value),res=document.getElementById('res');
@@ -66,9 +109,18 @@ function home(msg){
     }catch(e){res.innerHTML=errBox(e)}
   };
   /* delegação: também funciona nos chips dos resultados, que só aparecem depois da pesquisa */
-  const goChip=el=>{const c=el.closest&&el.closest('.chip[data-id]');if(!c)return false;const h='#dl/'+c.dataset.id;if(location.hash===h)route();else location.hash=h;return true};
+  const rmRecent=id=>{
+    try{localStorage.setItem(RK,JSON.stringify(recents().filter(x=>String(x.id)!==String(id))))}catch(e){}
+    const c=$.querySelector('#rec .chip[data-id="'+(window.CSS&&CSS.escape?CSS.escape(String(id)):String(id))+'"]');if(c)c.remove();
+    const box=document.getElementById('rec');if(box&&!box.querySelector('.chip'))box.remove();
+  };
+  const goChip=el=>{
+    const x=el.closest&&el.closest('.rx');
+    if(x){rmRecent(x.dataset.rm);return true}
+    if(el.closest&&el.closest('#rclr')){try{localStorage.removeItem(RK)}catch(e){}const b=document.getElementById('rec');if(b)b.remove();return true}
+    const c=el.closest&&el.closest('.chip[data-id]');if(!c)return false;const h='#dl/'+c.dataset.id;if(location.hash===h)route();else location.hash=h;return true};
   $.onclick=e=>{goChip(e.target)};
-  $.onkeydown=e=>{if(e.key==='Enter')goChip(e.target)};
+  $.onkeydown=e=>{if(e.key==='Enter')goChip(e.target);else if((e.key==='Delete'||e.key==='Backspace')&&e.target.matches&&e.target.matches('#rec .chip')){e.preventDefault();rmRecent(e.target.dataset.id)}};
 }
 
 const cache={};
@@ -87,19 +139,41 @@ async function profile(id){
   try{d=await load(id)}catch(e){home(errBox(e));return}
   addRecent({id,name:d.prof.name,avatar:d.prof.avatar});
   if(!d.hist.length){home(`<div class="err"><b>Sem partidas</b>A API não tem partidas deste jogador (${esc(d.prof.name)}). Pode ainda não ter sido recolhido.</div>`);return}
-  let N=50;
+  let N=50,busy=false,ST={s:'check'};
+  const present=[...new Set(d.hist.map(m=>m.mk))].filter(k=>k!=='?');
+  let sel=new Set(lsGet('ga_pmodes',[]).filter(k=>present.includes(k)));
+  if(!sel.size)sel=new Set(present);
+  const cnt=k=>d.hist.filter(m=>m.mk===k).length;
+  const paintStatus=()=>{
+    const el=document.getElementById('pst');if(!el)return;
+    const last=d.hist[0],lastEnd=last?last.t+(last.dur||0)*1000:0;
+    const txt=ST.s==='check'?'<i class="dot"></i> A verificar…'
+      :ST.s==='play'?`<i class="dot on"></i> <b>A jogar</b> · <a href="#dl/live/${esc(ST.mid)}">partida ${esc(ST.mid)}</a> ${modeBadge(ST.mk)}`
+      :ST.s==='off'?`<i class="dot"></i> <b>Fora de partida</b>${lastEnd?' · última partida '+ago(lastEnd):''}`
+      :'<i class="dot warn"></i> Não foi possível verificar';
+    el.innerHTML=`<span class="pst">${txt}</span><button type="button" class="rfs${ST.s==='check'?' spin':''}" id="rfs" title="Atualizar estado" aria-label="Atualizar estado">↻</button>`;
+    document.getElementById('rfs').onclick=checkStatus;
+  };
+  const checkStatus=async()=>{
+    if(busy)return;busy=true;
+    ST={s:'check'};paintStatus();
+    try{const r=await DL.active([id]);ST=r.length?(liveCache[r[0].id]=r[0],{s:'play',mid:r[0].id,mk:r[0].mk}):{s:'off'}}catch(e){ST={s:'err'}}
+    busy=false;paintStatus();
+  };
   const draw=()=>{
     disposeCharts();
-    const ms=N?d.hist.slice(0,N):d.hist,sm=S.summarize(ms),hs=S.byHero(ms);
+    const pool=d.hist.filter(m=>m.mk==='?'||sel.has(m.mk)),ms=N?pool.slice(0,N):pool,sm=S.summarize(ms),hs=S.byHero(ms);
     const chrono=ms.slice().reverse();
     $.innerHTML=`
     <div class="phead">${img(d.prof.avatar)?`<img class="av lg" src="${esc(img(d.prof.avatar))}" alt="">`:'<span class="av lg"></span>'}
       <div><h1>${esc(d.prof.name)}${d.rank?`<span class="rank">${esc(d.rank.label)}</span>`:''}</h1>
       <div class="meta">ID da conta ${esc(id)} · SteamID64 ${esc(DL.toSteam64(id))}${d.prof.url&&img(d.prof.url)?` · <a href="${esc(img(d.prof.url))}" target="_blank" rel="noopener">perfil Steam</a>`:''}</div></div>
       <div class="sp"></div></div>
+    <div class="pstrow" id="pst"></div>
+    ${present.length>1?`<div class="mpills" role="group" aria-label="Modos de jogo"><span class="u">Modos de jogo</span>${present.map(k=>`<button type="button" class="mp${sel.has(k)?' on':''}" data-k="${k}">${esc(mlabel(k))} <small>${cnt(k)}</small></button>`).join('')}</div>`:''}
     <div class="tools">
-      <label>Partidas analisadas <select id="nsel">${[20,50,100,0].map(v=>`<option value="${v}" ${v===N?'selected':''}>${v||'Todas ('+d.hist.length+')'}</option>`).join('')}</select></label>
-      <button class="ghost" id="lvb" type="button">Está em jogo?</button><button class="ghost" id="meb" type="button" title="Guarda este perfil como o teu, para a partida em direto te reconhecer">Este sou eu</button><span class="u" id="lvm"></span>
+      <label>Partidas analisadas <select id="nsel">${[20,50,100,0].map(v=>`<option value="${v}" ${v===N?'selected':''}>${v||'Todas ('+pool.length+')'}</option>`).join('')}</select></label>
+      <button class="ghost" id="meb" type="button" title="Guarda este perfil como o teu, para a partida em direto te reconhecer">Este sou eu</button><span class="u" id="lvm"></span>
       <div class="sp"></div>
       <form id="cf" class="row"><input type="text" id="cq" placeholder="Comparar com (Steam ID)" aria-label="Comparar com outro jogador"><button class="ghost">Comparar</button></form>
     </div>
@@ -124,10 +198,12 @@ async function profile(id){
     <details class="raw"><summary>Dados brutos da API (para depurar)</summary><pre>${esc(JSON.stringify({perfil:GA.raw.profile,mmr:GA.raw.mmr,historico_primeiras_3:(GA.raw.history||[]).slice(0,3)},null,2))}</pre></details>`;
     if(GA.profileExtras)GA.profileExtras(id,document.getElementById('pextra'));
     document.getElementById('meb').onclick=()=>{try{localStorage.setItem('ga_me',String(id));document.getElementById('lvm').textContent='Guardado: nas partidas em direto vou reconhecer-te.'}catch(e){document.getElementById('lvm').textContent='Não consegui guardar neste navegador.'}};
-    document.getElementById('lvb').onclick=async()=>{
-      const m=document.getElementById('lvm');m.textContent='A procurar…';
-      try{const r=await DL.active([id]);if(r.length){liveCache[r[0].id]=r[0];location.hash='#dl/live/'+r[0].id}else m.textContent='Não está em nenhuma partida pública neste momento.'}catch(e){m.textContent='Não foi possível consultar as partidas em direto.'}
-    };
+    document.querySelectorAll('.mpills .mp').forEach(b=>b.onclick=()=>{
+      const k=b.dataset.k,n=new Set(sel);
+      if(n.has(k)){if(n.size===1)return;n.delete(k)}else n.add(k);
+      sel=n;lsSet('ga_pmodes',[...sel]);draw();
+    });
+    paintStatus();
     document.getElementById('nsel').onchange=e=>{N=Number(e.target.value);draw()};
     document.getElementById('cf').onsubmit=e=>{e.preventDefault();const p=DL.parseId(document.getElementById('cq').value);if(p.id)location.hash='#dl/compare/'+id+'/'+p.id};
     const acc='#7c3aed',roll=S.rolling(sm.per.slice().reverse(),5);
@@ -146,6 +222,7 @@ async function profile(id){
       series:[{type:'bar',data:top.map(h=>Math.round(h.wr*100)),itemStyle:{color:acc},label:{show:true,position:'right',color:css('--mut'),formatter:'{c}%'}}]});
   };
   draw();
+  checkStatus();
 }
 
 async function compare(a,b){
@@ -240,7 +317,7 @@ function liveCard(m,H){
   const tot=(m.nw0||0)+(m.nw1||0),p0=tot?Math.round(m.nw0/tot*100):50;
   const team=t=>m.players.filter(p=>(p.team===1?1:0)===t).map(p=>hicon(H,p)).join('');
   return`<a class="lcard" href="#dl/live/${esc(m.id)}">
-    <div class="lh"><b>Partida ${esc(m.id)}</b><span class="u">${dur(elapsed(m))}${m.spectators!=null?' · '+esc(m.spectators)+' a ver':''}</span></div>
+    <div class="lh"><b>Partida ${esc(m.id)}</b>${modeBadge(m.mk)}<span class="u">${dur(elapsed(m))}${m.spectators!=null?' · '+esc(m.spectators)+' a ver':''}</span></div>
     <div class="bar2"><i style="width:${p0}%"></i></div>
     <div class="lsum"><span>${souls(m.nw0)}</span><span class="u">${m.badge0!=null||m.badge1!=null?esc(lbl(m.badge0)+' vs '+lbl(m.badge1)):''}</span><span>${souls(m.nw1)}</span></div>
     <div class="heroes"><span class="tm">${team(0)}</span><span class="tm">${team(1)}</span></div></a>`;
@@ -251,15 +328,26 @@ async function liveList(){
   const my=tok;let ids=[];
   $.innerHTML=`<h1>Partidas em direto</h1><p class="mut">${DELAY}</p>
   <form class="search" id="lf"><input type="text" id="lq" placeholder="Filtrar por jogador (Steam ID ou link do perfil) — vazio mostra as principais" autocomplete="off" aria-label="Filtrar por jogador"><button>Procurar</button></form>
+  <div class="mpills" id="lmodes" role="group" aria-label="Modo de jogo"></div>
   <p class="hint" id="lst"></p><div id="lres" class="lgrid"><div class="load">A carregar…</div></div>`;
+  let all=[],HH={},lm=lsGet('ga_lmode','all');
+  const render=()=>{
+    const keys=[...new Set(all.map(m=>m.mk))].filter(k=>k!=='?');
+    if(lm!=='all'&&!keys.includes(lm))lm='all';
+    const box=document.getElementById('lmodes');
+    box.innerHTML=keys.length?`<span class="u">Modo</span><button type="button" class="mp${lm==='all'?' on':''}" data-k="all">Todos <small>${all.length}</small></button>`+keys.map(k=>`<button type="button" class="mp${lm===k?' on':''}" data-k="${k}">${esc(mlabel(k))} <small>${all.filter(m=>m.mk===k).length}</small></button>`).join(''):'';
+    box.querySelectorAll('.mp').forEach(b=>b.onclick=()=>{lm=b.dataset.k;lsSet('ga_lmode',lm);render()});
+    const ms=lm==='all'?all:all.filter(m=>m.mk===lm);
+    document.getElementById('lres').innerHTML=ms.length?ms.slice(0,30).map(m=>liveCard(m,HH)).join(''):`<div class="note">Nenhuma partida${lm!=='all'?' em '+esc(mlabel(lm)):' em direto'}${ids.length?' para esse jogador':''} neste momento.</div>`;
+    document.getElementById('lst').textContent=`${ms.length} partidas${lm!=='all'?' em '+mlabel(lm):''} · atualizado às ${clock()} · atualiza sozinho a cada 20 s`+(GA.assetErr?' · sem imagens dos heróis ('+GA.assetErr+')':'');
+  };
   const refresh=async()=>{
     try{
       const [ms,H]=await Promise.all([DL.active(ids),DL.heroes()]);
       if(my!==tok)return;
       ms.forEach(m=>{liveCache[m.id]=m});
       ms.sort((a,b)=>(b.spectators||0)-(a.spectators||0)||((b.nw0||0)+(b.nw1||0))-((a.nw0||0)+(a.nw1||0)));
-      document.getElementById('lres').innerHTML=ms.length?ms.slice(0,30).map(m=>liveCard(m,H)).join(''):`<div class="note">Nenhuma partida em direto${ids.length?' para esse jogador':''} neste momento.</div>`;
-      document.getElementById('lst').textContent=`${ms.length} partidas · atualizado às ${clock()} · atualiza sozinho a cada 20 s`+(GA.assetErr?' · sem imagens dos heróis ('+GA.assetErr+')':'');
+      all=ms;HH=H;render();
     }catch(e){if(my===tok)document.getElementById('lres').innerHTML=errBox(e)}
   };
   document.getElementById('lf').onsubmit=e=>{
@@ -321,23 +409,26 @@ async function liveDetail(id){
       const need=m.players.map(p=>p.id).filter(i=>i&&!nameCache[i]);
       if(need.length){const pr=await DL.profiles(need);if(my!==tok)return;Object.values(pr).forEach(x=>{if(x)nameCache[x.id]=x.name})}
       const t=elapsed(m),lead=(m.nw0!=null&&m.nw1!=null)?m.nw0-m.nw1:null;
-      if(lead!=null)pts.push({t,lead});
-      box.innerHTML=`<div class="phead"><div><h1>Partida ${esc(m.id)} <span class="rank live">em direto</span></h1>
+      if(lead!=null)pts.push({t,lead,n0:m.nw0,n1:m.nw1});
+      box.innerHTML=`<div class="phead"><div><h1>Partida ${esc(m.id)} <span class="rank live">em direto</span>${modeBadge(m.mk)}</h1>
         <div class="meta">${dur(t)}${m.spectators!=null?' · '+esc(m.spectators)+' a ver':''} · atualizado às ${clock()}</div></div></div>
         <p class="hint">${DELAY} K/D/A, souls e dano por jogador vêm da transmissão da partida e podem demorar alguns segundos a aparecer.</p>
         <p class="hint" id="lks"></p>
         <div class="stats"><div class="stat"><b>${lead==null?'–':(lead>0?'+':'')+souls(lead)}</b><span>vantagem de souls da equipa 1</span></div>
         <div class="stat"><b>${souls(m.nw0)} / ${souls(m.nw1)}</b><span>souls equipa 1 / 2</span></div></div>
         <div id="lteams"></div>
-        ${pts.length>1?`<div class="panel"><h2>Vantagem de souls desde que abriste a página</h2><div class="ch" id="lc"></div></div>`:'<div class="note">O gráfico aparece quando houver mais de uma leitura (atualiza a cada 15 s).</div>'}
+        ${pts.length>1?`<div class="panel"><h2>Souls das duas equipas desde que abriste a página</h2><div class="ch" id="lc"></div></div>`:'<div class="note">O gráfico aparece quando houver mais de uma leitura (atualiza a cada 15 s).</div>'}
         <details class="raw"><summary>Mensagens da transmissão (para depurar)</summary><pre id="lraw"></pre></details>`;
       drawTeams(m);
       if(pts.length>1){
         chart(document.getElementById('lc'),{
-          grid:{left:50,right:14,top:14,bottom:28},tooltip:{trigger:'axis',valueFormatter:v=>souls(v)},
+          grid:{left:56,right:14,top:34,bottom:28},tooltip:{trigger:'axis',valueFormatter:v=>souls(v)},
+          legend:{top:0,textStyle:{color:css('--mut')},data:['Equipa 1','Equipa 2']},
           xAxis:Object.assign({type:'category',data:pts.map(x=>dur(x.t)),boundaryGap:false},axis()),
-          yAxis:Object.assign({type:'value'},axis()),
-          series:[{type:'line',data:pts.map(x=>x.lead),showSymbol:false,areaStyle:{opacity:.18},itemStyle:{color:'#7c3aed'},markLine:{silent:true,symbol:'none',data:[{yAxis:0}],lineStyle:{color:css('--mut')}}}]});
+          yAxis:Object.assign({type:'value',scale:true,axisLabel:{color:css('--mut'),formatter:v=>souls(v)}},{axisLine:axis().axisLine,splitLine:axis().splitLine}),
+          series:[
+            {name:'Equipa 1',type:'line',data:pts.map(x=>x.n0),showSymbol:pts.length<25,itemStyle:{color:'#7c3aed'},lineStyle:{color:'#7c3aed',width:2.5}},
+            {name:'Equipa 2',type:'line',data:pts.map(x=>x.n1),showSymbol:pts.length<25,itemStyle:{color:'#e8590c'},lineStyle:{color:'#e8590c',width:2.5}}]});
       }
       startStream();
       if(!extras&&GA.liveExtras){extras=true;GA.liveExtras({id,getM:()=>lastM,H:()=>H,names:nameCache,el:document.getElementById('lextra'),alive:()=>my===tok})}
@@ -347,6 +438,19 @@ async function liveDetail(id){
   if(my===tok&&!done)timer=setInterval(()=>{if(!document.hidden){disposeCharts();refresh()}},15000);
 }
 
+function comparar(){
+  setNav('cmp');
+  const me=myId();
+  $.innerHTML=`<h1>Comparar jogadores</h1><p class="mut">Põe dois jogadores lado a lado: vitórias, KDA, souls e heróis mais jogados.</p>
+  <form class="panel cmpf" id="cf"><label>Jogador A<input type="text" id="ca" value="${me||''}" placeholder="Steam ID ou link do perfil" autocomplete="off"></label><label>Jogador B<input type="text" id="cb" placeholder="Steam ID ou link do perfil" autocomplete="off"></label><button>Comparar</button></form>
+  <div id="cr"></div>`;
+  document.getElementById('cf').onsubmit=ev=>{
+    ev.preventDefault();
+    const a=DL.parseId(document.getElementById('ca').value),b=DL.parseId(document.getElementById('cb').value);
+    if(a.id&&b.id){location.hash='#dl/compare/'+a.id+'/'+b.id;return}
+    document.getElementById('cr').innerHTML='<div class="err"><b>IDs em falta</b>Preenche os dois jogadores com o SteamID64, o ID da conta ou o link steamcommunity.com/profiles/…</div>';
+  };
+}
 function soon(){setNav('cs2');$.innerHTML=`<h1>CS2</h1><div class="soon">Em breve: perfil e histórico por Steam ID, e análise de demos com o visualizador que já tens em <a href="index.html#cs2">Revisão de partidas</a>.</div>`}
 
 function route(){
@@ -356,6 +460,7 @@ function route(){
   const p=location.hash.slice(1).split('/').filter(Boolean).map(decodeURIComponent);
   for(const h of (GA.routes||[])){const r=h(p);if(r)return r}
   if(p[0]==='cs2')return soon();
+  if(p[0]==='dl'&&p[1]==='comparar')return comparar();
   if(p[0]==='dl'&&p[1]==='compare'&&p[2]&&p[3])return compare(p[2],p[3]);
   if(p[0]==='dl'&&p[1]==='live')return p[2]?liveDetail(p[2]):liveList();
   if(p[0]==='dl'&&p[1]==='match'&&p[2])return matchPage(p[2]);

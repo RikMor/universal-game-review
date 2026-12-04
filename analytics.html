@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Análise de jogadores · Universal Game Review</title>
-<link rel="stylesheet" href="css/style.css?v=20261204">
-<link rel="stylesheet" href="css/analytics.css?v=20261204">
+<link rel="stylesheet" href="css/style.css?v=20261208">
+<link rel="stylesheet" href="css/analytics.css?v=20261208">
+<link rel="stylesheet" href="css/dl-ui.css?v=20261208">
 <script>
 /* Diagnóstico: apanha erros desde o primeiro script */
 window.__errs=[];
@@ -14,25 +15,25 @@ addEventListener('unhandledrejection',function(e){window.__errs.push('Promise: '
 </script>
 </head>
 <body>
-<header>
+<header class="dh">
   <div class="logo" onclick="location.href='index.html'">Universal <b>Game Review</b></div>
-  <nav class="gnav">
-    <a href="#dl" id="nav-dl">Deadlock</a>
-    <a href="#dl/live" id="nav-live">Ao vivo</a>
-    <a href="#dl/meta" id="nav-meta">Meta</a>
-  </nav>
+  <div class="seg" id="mode" role="group" aria-label="Modo">
+    <button type="button" data-m="player" title="Para quem joga: o meu perfil, partida ao vivo e builds">🎮 Jogador</button>
+    <button type="button" data-m="coach" title="Para treinar: analisar e comparar jogadores, observar partidas">📋 Coach</button>
+  </div>
   <div class="sp"></div>
   <a class="back" href="index.html">← Revisão de partidas</a>
+  <nav class="subnav" id="subnav"></nav>
 </header>
 <main id="app"></main>
-<script src="js/vendor/echarts.min.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/vendor/echarts.min.js')"></script>
-<script src="js/dl/config.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/dl/config.js')"></script>
-<script src="js/dl/stats.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/dl/stats.js')"></script>
-<script src="js/dl/deadlock.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/dl/deadlock.js')"></script>
-<script src="js/dl/buildcode.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/dl/buildcode.js')"></script>
-<script src="js/dl/interface.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/dl/interface.js')"></script>
-<script src="js/dl/recommend.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/dl/recommend.js')"></script>
-<script src="js/dl/meta.js?v=20261204" onerror="(window.__miss=window.__miss||[]).push('js/dl/meta.js')"></script>
+<script src="js/vendor/echarts.min.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/vendor/echarts.min.js')"></script>
+<script src="js/dl/config.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/dl/config.js')"></script>
+<script src="js/dl/stats.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/dl/stats.js')"></script>
+<script src="js/dl/deadlock.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/dl/deadlock.js')"></script>
+<script src="js/dl/buildcode.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/dl/buildcode.js')"></script>
+<script src="js/dl/interface.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/dl/interface.js')"></script>
+<script src="js/dl/recommend.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/dl/recommend.js')"></script>
+<script src="js/dl/meta.js?v=20261208" onerror="(window.__miss=window.__miss||[]).push('js/dl/meta.js')"></script>
 
 <script>
 addEventListener('load',function(){setTimeout(function(){

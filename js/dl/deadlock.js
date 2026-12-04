@@ -5,7 +5,7 @@
 'use strict';
 const GA=window.GA=window.GA||{};
 GA.raw={};
-const API='https://api.deadlock-api.com',ASSETS='https://api.deadlock-api.com';
+const API='https://api.deadlock-api.com',ASSETS='https://assets.deadlock-api.com';
 const OFF=76561197960265728n;
 const TIERS=['Obscurus','Initiate','Seeker','Alchemist','Arcanist','Ritualist','Emissary','Archon','Oracle','Phantom','Ascendant','Eternus'];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -13,7 +13,8 @@ let pref=0;
 
 /* Ordem de tentativa: direto → Worker (config.proxy) → proxy local (só em localhost, via serve.py). */
 function routes(kind,path){
-  const r=[{u:(kind==='assets'?ASSETS:API)+path}];
+  /* assets: a API principal (/v1/assets/…) é a fonte confirmada; o host de assets fica como reserva */
+  const r=kind==='assets'?[{u:API+path.replace('/v2/','/v1/assets/')},{u:ASSETS+path}]:[{u:API+path}];
   const px=(GA.config&&GA.config.proxy||'').replace(/\/$/,'');
   if(px)r.push({u:px+(kind==='assets'?'/assets':'/dl')+path});
   if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))r.push({u:(kind==='assets'?'/proxy/assets':'/proxy/dl')+path,local:true});
@@ -32,10 +33,10 @@ async function get(kind,path,label){
         if(c.local&&!r.headers.get('x-ga-proxy'))throw new TypeError('sem proxy local');
         if(r.status===429&&attempt<2){await sleep(900*(attempt+1));continue}
         if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}
-        const j=await r.json();GA.raw[label||path]=j;pref=Math.max(0,rs.findIndex(x=>x.u===c.u));return j;
+        const j=await r.json();GA.raw[label||path]=j;GA.stale=null;pref=Math.max(0,rs.findIndex(x=>x.u===c.u));return j;
       }
     }catch(e){
-      if(e.status&&(e.status<500&&e.status!==429||order.length===1))throw e;
+      if(e.status&&kind!=='assets'&&(e.status<500&&e.status!==429||order.length===1))throw e;
       lastErr=e;
     }
   }
@@ -88,10 +89,23 @@ async function rank(id){
   const v=Number(r.rank??r.division_tier),label=badge(v);
   return label?{raw:v,label,score:r.player_score??null}:null;
 }
+/* Modo de jogo: a API devolve match_mode (Unranked/Ranked/…) e game_mode (Normal/Street Brawl), em número ou texto. */
+const MODES={ranked:'Ranked',unranked:'Normal',brawl:'Street Brawl',private:'Sala privada',bots:'Contra bots',other:'Outro','?':'Desconhecido'};
+function modeKey(mm,gm){
+  const g=String(gm==null?'':gm).toLowerCase();
+  if(g==='2'||/brawl/.test(g))return'brawl';
+  const m=String(mm==null?'':mm).toLowerCase();
+  if(m===''||m==='null'||m==='undefined')return'?';
+  if(/unranked/.test(m)||m==='1')return'unranked';
+  if(/ranked/.test(m)||m==='4')return'ranked';
+  if(/private/.test(m)||m==='2')return'private';
+  if(/bot|coop/.test(m)||m==='3')return'bots';
+  return'other';
+}
 function normMatch(r){
   const won=(r.match_result!=null&&r.player_team!=null)?Number(r.match_result)===Number(r.player_team):null;
   return{id:r.match_id,hero:r.hero_id,t:(r.start_time||0)*1000,dur:r.match_duration_s||0,
-    k:r.player_kills??0,d:r.player_deaths??0,a:r.player_assists??0,nw:r.net_worth??0,lh:r.last_hits??0,dn:r.denies??0,won,mode:r.match_mode};
+    k:r.player_kills??0,d:r.player_deaths??0,a:r.player_assists??0,nw:r.net_worth??0,lh:r.last_hits??0,dn:r.denies??0,won,mode:r.match_mode,mk:modeKey(r.match_mode,r.game_mode)};
 }
 async function history(id){
   const j=arr(await get('api','/v1/players/'+id+'/match-history','history'));
@@ -112,7 +126,7 @@ async function match(id){
       series:st.map(s=>({t:s.time_stamp_s,nw:s.net_worth})).filter(s=>s.t!=null&&s.nw!=null),
       items:arr(p.items).filter(i=>i&&i.item_id&&!i.sold_time_s).map(i=>i.item_id)};
   });
-  return{id,players,dur:mi.duration_s||0,t:(mi.start_time||0)*1000,win:teamNum(mi.winning_team),mode:mi.match_mode,gmode:mi.game_mode};
+  return{id,players,dur:mi.duration_s||0,t:(mi.start_time||0)*1000,win:teamNum(mi.winning_team),mode:mi.match_mode,gmode:mi.game_mode,mk:modeKey(mi.match_mode,mi.game_mode)};
 }
 /* Vantagem de souls da equipa 0 sobre a equipa 1, ao longo do tempo. */
 function leadSeries(players){
@@ -129,7 +143,7 @@ function normActive(m){
   return{id:m.match_id,t:(m.start_time||0)*1000,dur:m.duration_s||null,
     nw0:m.net_worth_team_0??null,nw1:m.net_worth_team_1??null,
     badge0:m.average_badge_team0??null,badge1:m.average_badge_team1??null,
-    spectators:m.spectators??null,mode:m.match_mode??m.game_mode??null,
+    spectators:m.spectators??null,mode:m.match_mode??m.game_mode??null,mk:modeKey(m.match_mode,m.game_mode),
     players:arr(m.players).map(p=>({id:p.account_id,hero:p.hero_id,team:teamNum(p.team)}))};
 }
 async function active(ids){
@@ -210,6 +224,18 @@ function filt(f){
   o.min_unix_timestamp=Math.floor(Date.now()/86400000)*86400-(f.days||14)*86400; // alinhado ao dia (ajuda a cache)
   return o;
 }
+/* Cópia de reserva no Firestore: SÓ LEITURA a partir do site (quem escreve é o GitHub Action em scripts/). */
+async function fbDoc(id){
+  const c=GA.config&&GA.config.firebase;
+  if(!c||!c.projectId||!c.apiKey)return null;
+  try{
+    const r=await fetch('https://firestore.googleapis.com/v1/projects/'+encodeURIComponent(c.projectId)+'/databases/(default)/documents/cache/'+encodeURIComponent(id)+'?key='+encodeURIComponent(c.apiKey));
+    if(!r.ok)return null;
+    const f=(await r.json()).fields||{},at=Number((f.at&&(f.at.integerValue||f.at.doubleValue))||0),v=JSON.parse(f.json.stringValue);
+    GA.stale={at,id};
+    return{v,at};
+  }catch(e){return null}
+}
 const CK='ga_c1:';
 function lcGet(k,ttl){try{const j=JSON.parse(localStorage.getItem(CK+k));if(j&&Date.now()-j.t<ttl)return j.v}catch(e){}return null}
 function lcSet(k,v){
@@ -225,14 +251,28 @@ function buyTime(r){
 const H3=3*3600e3;
 async function heroStats(f){
   const o=Object.assign(filt(f),{min_hero_matches:10});
-  return cached('hs:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/hero-stats?'+qs(o),'hero-stats'))
-    .map(r=>({hero:r.hero_id,m:r.matches??r.matches_played??((r.wins||0)+(r.losses||0)),w:r.wins??0})).filter(r=>r.hero!=null&&r.m>0));
+  try{
+    return await cached('hs:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/hero-stats?'+qs(o),'hero-stats'))
+      .map(r=>({hero:r.hero_id,m:r.matches??r.matches_played??((r.wins||0)+(r.losses||0)),w:r.wins??0})).filter(r=>r.hero!=null&&r.m>0));
+  }catch(e){
+    const fb=await fbDoc('hs_b'+((f&&f.badge)||0)+'_d'+((f&&f.days)||14));
+    if(fb)return fb.v;
+    throw e;
+  }
 }
 /* heroId: filtra pelo herói; enemyId: só partidas em que esse herói estava na equipa contrária. */
 async function itemStats(heroId,enemyId,f,lane){
   const o=Object.assign(filt(f),{hero_ids:heroId||undefined,enemy_hero_ids:enemyId||undefined,same_lane_filter:lane?'true':undefined});
-  const rows=await cached('is:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/item-stats?'+qs(o),'item-stats'+(enemyId?':'+enemyId:'')))
-    .map(r=>({item:r.item_id,m:r.matches??((r.wins||0)+(r.losses||0)),w:r.wins??0,t:buyTime(r)})).filter(r=>r.item!=null&&r.m>0));
+  let rows;
+  try{
+    rows=await cached('is:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/item-stats?'+qs(o),'item-stats'+(enemyId?':'+enemyId:'')))
+      .map(r=>({item:r.item_id,m:r.matches??((r.wins||0)+(r.losses||0)),w:r.wins??0,t:buyTime(r)})).filter(r=>r.item!=null&&r.m>0));
+  }catch(e){
+    /* a cópia só tem a base de cada herói (sem inimigo nem lane) */
+    const fb=(!enemyId&&!lane&&heroId)?await fbDoc('is_h'+heroId+'_b'+((f&&f.badge)||0)+'_d'+((f&&f.days)||14)):null;
+    if(!fb)throw e;
+    rows=fb.v;
+  }
   /* O tempo de compra deve vir em segundos; se os valores forem todos pequenos, assume minutos. */
   const mx=Math.max(0,...rows.map(r=>r.t||0));
   return mx>0&&mx<200?rows.map(r=>({...r,t:r.t==null?null:r.t*60})):rows;
@@ -264,6 +304,8 @@ async function assetMap(path,label){
       lastErr=new Error('resposta vazia');
     }catch(e){lastErr=e;await sleep(600)}
   }
+  const fb=await fbDoc('assets_'+label);
+  if(fb&&arr(fb.v).length){const map={};arr(fb.v).forEach(h=>{if(h&&h.id!=null)map[h.id]=h});if(Object.keys(map).length){GA.assetErr=null;return cacheAssets[path]=map}}
   GA.assetErr=path+': '+(lastErr&&(lastErr.status?'HTTP '+lastErr.status:lastErr.network?'sem ligação / bloqueado (CORS)':lastErr.message)||'erro');
   return{}; /* não fica em cache: a próxima abertura volta a tentar */
 }
@@ -274,7 +316,7 @@ const imgOf=im=>{
   return Object.values(im).find(v=>typeof v==='string'&&/^https:\/\/.+\.(png|webp|jpg|jpeg|svg)/i.test(v))||'';
 };
 async function heroes(){
-  const raw=await assetMap('/v1/assets/heroes','heroes'),map={};
+  const raw=await assetMap('/v2/heroes','heroes'),map={};
   Object.values(raw).forEach(h=>{map[h.id]={name:h.name||h.class_name||('Herói #'+h.id),icon:imgOf(h.images)}});
   return map;
 }
@@ -292,8 +334,11 @@ const tierOf=i=>{
 const SLOTS={weapon:'Arma',armor:'Vitalidade',vitality:'Vitalidade',tech:'Espírito',spirit:'Espírito'};
 const slotOf=i=>{const v=String(i.item_slot_type||i.slot||'').toLowerCase();return SLOTS[v]||null};
 async function itemInfo(){
-  const raw=await assetMap('/v1/assets/items','items'),map={};
-  Object.values(raw).forEach(i=>{map[i.id]={name:i.name,tier:tierOf(i),slot:slotOf(i),cost:i.cost??null}});
+  const raw=await assetMap('/v2/items','items'),map={};
+  const byCls={};
+  Object.values(raw).forEach(i=>{map[i.id]={name:i.name,tier:tierOf(i),slot:slotOf(i),cost:i.cost??null,comps:i.component_items||i.components||[]};if(i.class_name)byCls[i.class_name]=i.id});
+  /* ligações: componentes (itens de tier mais baixo) que este item exige para ser comprado */
+  Object.values(map).forEach(m=>{m.comps=(m.comps||[]).map(c=>typeof c==='number'?c:byCls[c]).filter(x=>x!=null&&map[x])});
   return map;
 }
 async function items(){
@@ -302,5 +347,5 @@ async function items(){
   return map;
 }
 
-GA.deadlock={parseId,toSteam64,searchName,profile,profiles,rank,badge,history,match,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
+GA.deadlock={MODES,modeKey,parseId,toSteam64,searchName,profile,profiles,rank,badge,history,match,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
 })();

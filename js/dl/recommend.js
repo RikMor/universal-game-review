@@ -57,18 +57,56 @@ async function compute({heroId,enemies,filters}){
     parts.sort((x,y)=>y.lift-x.lift);
     scored.push({...b,wr:bw,score:sum/have.length,why:parts.filter(p=>p.lift>0).slice(0,2).map(p=>p.e)});
   });
-  const rowsB=base.filter(r=>r.m>=minM).map(r=>({...r,wr:r.w/r.m,lb:wilson(r.w,r.m)}));
-  /* Por tier: dentro de cada tier, os itens com melhor taxa de vitórias (limite inferior de Wilson). */
-  const LIM={1:4,2:6,3:6,4:6},tiers={1:[],2:[],3:[],4:[]};let noTier=true;
-  rowsB.slice().sort((x,y)=>y.lb-x.lb).forEach(r=>{
-    const i=info[r.item];if(!i||!i.tier)return;
-    noTier=false;
-    if(tiers[i.tier].length<LIM[i.tier])tiers[i.tier].push({...r,tier:i.tier,slot:i.slot});
+  /* Build completa: obrigatoriamente T1, T2, T3 e T4 (do início ao fim do jogo).
+     Em cada tier: 1.º os itens que mais ajudam contra esta equipa; 2.º os de melhor taxa de vitórias
+     (limite inferior de Wilson). Se faltarem itens, baixa-se o mínimo de partidas (minM → 30 → 1). */
+  const NEED={1:6,2:8,3:8,4:8};
+  const rowsB=base.filter(r=>r.m>=1).map(r=>({...r,wr:r.w/r.m,lb:wilson(r.w,r.m)})).sort((x,y)=>y.lb-x.lb);
+  const scoreOf=new Map(scored.map(x=>[x.item,x]));
+  const byTime=(x,y)=>(x.t==null)-(y.t==null)||(x.t||0)-(y.t||0);
+  const tiers={1:[],2:[],3:[],4:[]},missingTiers=[];let noTier=true;
+  [1,2,3,4].forEach(t=>{
+    const pl=rowsB.filter(r=>{const i=info[r.item];return i&&i.tier===t});
+    if(pl.length)noTier=false;
+    const ch=[];
+    const add=r=>{
+      if(ch.length>=NEED[t]||ch.some(c=>c.item===r.item))return;
+      const sc=scoreOf.get(r.item),i=info[r.item];
+      ch.push({...r,tier:t,slot:i.slot,score:sc&&sc.score>0?sc.score:undefined,why:sc&&sc.score>0?sc.why:[]});
+    };
+    pl.filter(r=>r.m>=minM&&scoreOf.has(r.item)&&scoreOf.get(r.item).score>0)
+      .sort((x,y)=>scoreOf.get(y.item).score-scoreOf.get(x.item).score).slice(0,Math.ceil(NEED[t]*0.4)).forEach(add);
+    [minM,30,1].forEach(th=>pl.filter(r=>r.m>=th).forEach(add));
+    tiers[t]=ch.sort(byTime);
+    if(ch.length<NEED[t])missingTiers.push(t);
   });
-  const all=rowsB.slice().sort((x,y)=>y.lb-x.lb).slice(0,12).sort((x,y)=>(x.t==null)-(y.t==null)||(x.t||0)-(y.t||0));
+  const all=rowsB.filter(r=>r.m>=minM).slice(0,12).sort(byTime);
+  /* Ligações: um item de tier alto exige os componentes de tier mais baixo. Garante que estão na build
+     (T4 → T3 → T2 → T1) e regista, em cada item, o que precisa e para que serve. */
+  const baseOf=new Map(rowsB.map(r=>[r.item,r]));
+  if(!noTier){
+    for(let t=4;t>=2;t--)tiers[t].slice().forEach(r=>{
+      ((info[r.item]||{}).comps||[]).forEach(c=>{
+        const ct=(info[c]||{}).tier;
+        if(!ct||ct>=t||tiers[ct].some(x=>x.item===c))return;
+        const b=baseOf.get(c)||{item:c,m:0,w:0,wr:null,lb:0,t:null};
+        tiers[ct].push({...b,tier:ct,slot:info[c].slot,score:undefined,why:[],prereq:true});
+      });
+    });
+    const inB=new Set();[1,2,3,4].forEach(t=>tiers[t].forEach(r=>inB.add(r.item)));
+    const nm=id=>(info[id]||{}).name||('Item #'+id);
+    [1,2,3,4].forEach(t=>{
+      tiers[t].forEach(r=>{
+        const cs=((info[r.item]||{}).comps||[]).filter(c=>inB.has(c));
+        r.needs=cs.map(nm);
+        r.reqFor=[1,2,3,4].flatMap(k=>tiers[k]).filter(x=>((info[x.item]||{}).comps||[]).includes(r.item)).map(x=>nm(x.item));
+      });
+      tiers[t].sort(byTime);
+    });
+  }
   return{
-    vs:scored.filter(x=>x.score>0).sort((x,y)=>y.score-x.score).slice(0,8).map(x=>({...x,slot:(info[x.item]||{}).slot,tier:(info[x.item]||{}).tier})),
-    tiers,noTier,all,
+    vs:scored.filter(x=>x.score>0).sort((x,y)=>y.score-x.score).slice(0,12).map(x=>({...x,slot:(info[x.item]||{}).slot,tier:(info[x.item]||{}).tier})),
+    tiers,noTier,all,missingTiers,info,
     hb,heroM,warn,enemies:uniq,missing:uniq.filter(e=>!per[e]),noCounter:!cs.length
   };
 }
@@ -80,9 +118,15 @@ function buildFrom(res,ctx){
   const take=(rows,n,note)=>rows.filter(r=>!used.has(r.item)).slice(0,n).map(r=>{used.add(r.item);return{id:r.item,note:note?note(r):undefined}});
   const en=res.enemies.map(e=>hname(ctx.H,e));
   const cats=[];
-  if(en.length)cats.push({name:'Contra a equipa',desc:'vs '+en.join(', '),items:take(res.vs,6,r=>r.why.length?('contra '+r.why.map(e=>hname(ctx.H,e)).join(', ')):'')});
   if(res.noTier)cats.push({name:'Jogo todo',desc:'Itens com melhor taxa de vitórias, por ordem média de compra',items:take(res.all,12)});
-  else PH.forEach(([t,name,desc])=>cats.push({name,desc,items:take(res.tiers[t],t===1?4:6)}));
+  else PH.forEach(([t,name,desc])=>cats.push({name,desc,items:take(res.tiers[t],res.tiers[t].length,r=>{
+    const a=[];
+    if(r.why&&r.why.length)a.push('contra '+r.why.map(e=>hname(ctx.H,e)).join(', '));
+    if(r.needs&&r.needs.length)a.push('precisa de '+r.needs.join(', '));
+    else if(r.prereq&&r.reqFor&&r.reqFor.length)a.push('para '+r.reqFor.join(', '));
+    return a.join(' · ');
+  })}));
+  if(!res.noTier&&en.length)cats.push({name:'Situacional · contra a equipa',desc:'vs '+en.join(', '),items:take(res.vs,10,r=>r.why.length?('contra '+r.why.map(e=>hname(ctx.H,e)).join(', ')):'')});
   const d=new Date().toLocaleDateString('pt-PT');
   return GA.build.make({heroId:ctx.heroId,
     name:en.length?`${hname(ctx.H,ctx.heroId)} vs ${en.slice(0,3).join(', ')}`:`${hname(ctx.H,ctx.heroId)} (meta)`,
@@ -102,15 +146,17 @@ async function renderRec(el,ctx){
   if(ctx.alive&&!ctx.alive())return;
   const iname=id=>I[id]||('Item #'+id);
   const sub=a=>a.length?a.map(e=>hname(ctx.H,e)).join(', '):'';
-  const table=(rows,extra)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${extra?`<th>${extra}</th>`:''}</tr>
-    ${rows.map(r=>`<tr><td>${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${u.pct(r.wr)}</td><td>${r.m.toLocaleString('pt-PT')}</td><td>${mmss(r.t)}</td>${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>${r.why.length?' <span class="u">contra '+u.esc(sub(r.why))+'</span>':''}`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
+  const table=(rows,extra,links)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${links?'<th>Ligações</th>':''}${extra?`<th>${extra}</th>`:''}</tr>
+    ${rows.map(r=>`<tr><td>${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>${r.why.length?' <span class="u">contra '+u.esc(sub(r.why))+'</span>':''}`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
   const phases=res.noTier
     ?`<h3>Jogo todo</h3><p class="hint">Não consegui ler o tier dos itens, por isso mostro os melhores por ordem média de compra.</p>${table(res.all)}`
-    :PH.map(([t,name,desc])=>`<h3>${u.esc(name)}</h3><p class="hint">${u.esc(desc)}</p>${table(res.tiers[t])}`).join('');
+    :PH.map(([t,name,desc])=>`<h3>${u.esc(name)}</h3><p class="hint">${u.esc(desc)}</p>${table(res.tiers[t],res.enemies.length?'Ganho contra a equipa':'',true)}`).join('');
   const b=buildFrom(res,ctx);
-  el.innerHTML=`${res.warn?`<div class="err"><b>Atenção</b>${u.esc(res.warn)}</div>`:''}
+  const st=GA.stale?`<div class="note"><b>API indisponível.</b> A usar a cópia guardada${GA.stale.at?' (atualizada há '+Math.max(1,Math.round((Date.now()-GA.stale.at)/3600000))+' h)':''}. Os ganhos contra cada herói inimigo precisam da API, por isso a build mostra só a base do teu herói.</div>`:'';
+  el.innerHTML=`${st}${res.warn?`<div class="err"><b>Atenção</b>${u.esc(res.warn)}</div>`:''}
     ${res.enemies.length?`<p class="hint">Inimigos considerados: ${u.esc(sub(res.enemies))}. ${res.missing.length?'Sem dados para: '+u.esc(sub(res.missing))+'. ':''}${res.noCounter?'Sem correção do confronto entre heróis. ':''}As diferenças costumam ser pequenas (1–3 pp): são um desempate, não uma regra.</p>`:''}
-    ${res.enemies.length?`<h3>Contra esta equipa</h3>${table(res.vs,'Ganho contra a equipa')}`:''}
+    ${res.enemies.length?`<h3>Melhores contra esta equipa</h3>${table(res.vs,'Ganho contra a equipa')}`:''}
+    <p class="hint">Build completa, do início ao fim (T1 a T4), com os itens situacionais no fim. Cada item de tier alto traz os componentes de que precisa (coluna Ligações). Em cada tier entram primeiro os itens que mais ajudam contra esta equipa e depois os de melhor taxa de vitórias.${res.missingTiers.length?' Faltam dados suficientes para encher o '+res.missingTiers.map(t=>'T'+t).join(', ')+': tenta um período maior ou "Todos os ranks".':''}</p>
     ${phases}
     <h3>Código da build</h3>
     <div class="tools"><button id="rcb" type="button">Copiar código da build</button><span class="u" id="rcm"></span></div>
