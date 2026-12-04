@@ -339,7 +339,7 @@ async function liveList(){
     box.innerHTML=keys.length?`<span class="u">Modo</span><button type="button" class="mp${lm==='all'?' on':''}" data-k="all">Todos <small>${all.length}</small></button>`+keys.map(k=>`<button type="button" class="mp${lm===k?' on':''}" data-k="${k}">${esc(mlabel(k))} <small>${all.filter(m=>m.mk===k).length}</small></button>`).join(''):'';
     box.querySelectorAll('.mp').forEach(b=>b.onclick=()=>{lm=b.dataset.k;lsSet('ga_lmode',lm);render()});
     const ms=lm==='all'?all:all.filter(m=>m.mk===lm);
-    document.getElementById('lres').innerHTML=ms.length?ms.slice(0,30).map(m=>liveCard(m,HH)).join(''):`<div class="note">Nenhuma partida${lm!=='all'?' em '+esc(mlabel(lm)):' em direto'}${ids.length?' para esse jogador':''} neste momento.</div>`;
+    document.getElementById('lres').innerHTML=ms.length?ms.slice(0,30).map(m=>liveCard(m,HH)).join(''):`<div class="note">Nenhuma partida${lm!=='all'?' em '+esc(mlabel(lm)):' em direto'}${ids.length?' para esse jogador':''} neste momento.${ids.length?'<br><br>A API só lista parte das partidas a decorrer, por isso a tua pode não aparecer mesmo estando a jogar. <a class="btn" href="#dl/manual"><b>Usar a Equipa manual</b></a>':''}</div>`;
     document.getElementById('lst').textContent=`${ms.length} partidas${lm!=='all'?' em '+mlabel(lm):''} · atualizado às ${clock()} · atualiza sozinho a cada 20 s`+(GA.assetErr?' · sem imagens dos heróis ('+GA.assetErr+')':'');
   };
   const refresh=async()=>{
@@ -412,7 +412,7 @@ async function liveDetail(id){
             players:rec.map(x=>({id:x.id,hero:x.hero,team:x.team}))};
           if(!startT)startT=Date.now();
         }else{
-          box.innerHTML=`<div class="err"><b>A procurar a partida ${esc(id)}…</b>Não está na lista da API; a tentar ler a transmissão diretamente.<br><span class="u">Estado: ${esc(st.status)}${st.err?' ('+esc(st.err)+')':''}${st.n?' · '+st.n+' mensagens':''}</span><br>Entretanto podes usar a <a href="#dl/manual">Equipa manual</a>.<details class="raw"><summary>Mensagens da transmissão (para depurar)</summary><pre>${esc(st.raw.join('\n\n'))}</pre></details></div>`;
+          box.innerHTML=`<div class="err"><b>A procurar a partida ${esc(id)}…</b>Não está na lista da API; a tentar ler a transmissão diretamente.${st.err==='HTTP 404'?'<br><b>A API não tem esta partida (404).</b> Não há dados para mostrar aqui.':''}<br><span class="u">Estado: ${esc(st.status)}${st.err?' ('+esc(st.err)+')':''}${st.n?' · '+st.n+' mensagens':''}</span><br>Podes usar a <a href="#dl/manual"><b>Equipa manual</b></a> para escolher os heróis à mão.<details class="raw"><summary>Mensagens da transmissão (para depurar)</summary><pre>${esc(st.raw.join('\n\n'))}</pre></details></div>`;
           return;
         }
       }
