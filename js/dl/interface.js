@@ -44,8 +44,8 @@ const setMode=m=>{try{localStorage.setItem(MODE_KEY,m)}catch(e){}};
 const myId=()=>{try{return Number(localStorage.getItem('ga_me'))||null}catch(e){return null}};
 /* Dois menus: o jogador usa o site para si (o meu perfil, a minha partida, builds); o coach estuda os outros. */
 const MENU={
-  player:[['me','O meu perfil',()=>myId()?'#dl/'+myId():'#dl'],['dl','Pesquisar jogador',()=>'#dl'],['live','Partida ao vivo',()=>'#dl/live'],['meta','Meta e builds',()=>'#dl/meta']],
-  coach:[['dl','Analisar jogador',()=>'#dl'],['cmp','Comparar jogadores',()=>'#dl/comparar'],['live','Partidas ao vivo',()=>'#dl/live'],['meta','Meta do jogo',()=>'#dl/meta']]
+  player:[['me','O meu perfil',()=>myId()?'#dl/'+myId():'#dl'],['dl','Pesquisar jogador',()=>'#dl'],['live','Partida ao vivo',()=>'#dl/live'],['manual','Equipa manual',()=>'#dl/manual'],['meta','Meta e builds',()=>'#dl/meta']],
+  coach:[['dl','Analisar jogador',()=>'#dl'],['cmp','Comparar jogadores',()=>'#dl/comparar'],['live','Partidas ao vivo',()=>'#dl/live'],['manual','Equipa manual',()=>'#dl/manual'],['meta','Meta do jogo',()=>'#dl/meta']]
 };
 function setNav(on){
   const m=getMode();

@@ -52,7 +52,7 @@ function parseId(input){
   if((m=s.match(/steamcommunity\.com\/profiles\/(\d{17})/)))return{id:Number(BigInt(m[1])-OFF)};
   if(/steamcommunity\.com\/id\//.test(s))return{vanity:true};
   if((m=s.match(/^\[U:1:(\d+)\]$/i)))return{id:Number(m[1])};
-  if(/^\d{17}$/.test(s)){const v=BigInt(s)-OFF;return v>0n?{id:Number(v)}:{}}
+  if(/^\d{17}$/.test(s)){const v=BigInt(s)-OFF;return v>0n&&v<4294967296n?{id:Number(v)}:{bad:true}}
   if(/^\d{1,10}$/.test(s))return{id:Number(s)};
   return{name:s};
 }
@@ -147,8 +147,19 @@ function normActive(m){
     players:arr(m.players).map(p=>({id:p.account_id,hero:p.hero_id,team:teamNum(p.team)}))};
 }
 async function active(ids){
-  const q=ids&&ids.length?'?account_ids='+ids.join(','):'';
-  return arr(await get('api','/v1/matches/active'+q,'active')).filter(m=>m&&m.match_id!=null).map(normActive);
+  ids=(ids||[]).filter(Boolean);
+  const list=j=>arr(j).filter(m=>m&&m.match_id!=null).map(normActive);
+  if(!ids.length)return list(await get('api','/v1/matches/active','active'));
+  /* 1) filtro no servidor (enviamos os dois nomes de parâmetro; o que não existir é ignorado) */
+  const q='?account_ids='+ids.join(',')+'&account_id='+ids.join(',');
+  let r=[];
+  try{r=list(await get('api','/v1/matches/active'+q,'active'))}catch(e){}
+  /* o servidor pode ignorar o filtro e devolver as principais: só aceitamos o que contém o jogador */
+  r=r.filter(m=>m.players.some(p=>ids.includes(Number(p.id))));
+  if(r.length)return r;
+  /* 2) plano B: lista completa sem filtro, filtrada aqui */
+  const all=list(await get('api','/v1/matches/active','active'));
+  return all.filter(m=>m.players.some(p=>ids.includes(Number(p.id))));
 }
 
 /* ---------- K/D/A em direto (transmissão da partida, via SSE) ----------

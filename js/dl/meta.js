@@ -5,6 +5,7 @@
 const GA=window.GA=window.GA||{};
 GA.routes=GA.routes||[];
 GA.routes.push(p=>{
+  if(p[0]==='dl'&&p[1]==='manual')return manual();
   if(p[0]!=='dl'||p[1]!=='meta')return;
   if(p[2]==='items')return items();
   if(p[2]&&/^\d+$/.test(p[2]))return heroPage(Number(p[2]));
@@ -88,6 +89,45 @@ async function items(){
   };
   R().filterBar(document.getElementById('mf'),draw);
   draw(R().getFilters());
+}
+
+/* ---------- Equipa manual: marcas os 6 da tua equipa e os 6 inimigos, sem precisar da API ao vivo ---------- */
+async function manual(){
+  const u=U(),my=u.tok();
+  u.setNav('manual');
+  u.$.innerHTML=`<h1>Equipa manual</h1><p class="mut">Escolhe os heróis da tua equipa (o primeiro és tu) e os da equipa inimiga. Os itens recomendados são calculados contra os inimigos escolhidos. Fica guardado neste navegador.</p><div id="mn"><div class="load">A carregar…</div></div>`;
+  let H;
+  try{H=await DL().heroes()}catch(e){u.$.innerHTML=u.errBox(e);return}
+  if(my!==u.tok())return;
+  const KEY='ga_manual',norm=a=>Array.from({length:6},(_,i)=>String((a&&a[i])||''));
+  let S={a:norm(),b:norm()};
+  try{const j=JSON.parse(localStorage.getItem(KEY));if(j)S={a:norm(j.a),b:norm(j.b)}}catch(e){}
+  const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+  const ids=Object.keys(H).map(Number).sort((a,b)=>R().hname(H,a).localeCompare(R().hname(H,b)));
+  const used=()=>new Set([...S.a,...S.b].filter(Boolean));
+  const opts=(cur)=>{const us=used();return`<option value="">— escolher herói —</option>`+ids.map(h=>`<option value="${h}" ${String(h)===cur?'selected':''} ${us.has(String(h))&&String(h)!==cur?'disabled':''}>${u.esc(R().hname(H,h))}</option>`).join('')};
+  const col=(t,title,color)=>`<div class="panel"><h2 style="color:${color}">${title}</h2>${S[t].map((c,i)=>`<div class="tools"><label>${t==='a'?(i===0?'Eu':'Aliado '+(i+1)):'Inimigo '+(i+1)}<select data-t="${t}" data-i="${i}">${opts(c)}</select></label></div>`).join('')}</div>`;
+  document.getElementById('mn').innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px"><div id="ma"></div><div id="mb"></div></div>
+    <div class="tools"><button class="ghost" id="mclr" type="button">Limpar tudo</button></div>
+    <div class="panel"><h2>Itens recomendados</h2><div class="tools"><div id="mf" class="row"></div></div><div id="mr" class="note">Escolhe o teu herói (primeira caixa, "Eu") para ver os itens.</div></div>`;
+  let seq=0;
+  const run=()=>{
+    const box=document.getElementById('mr');
+    if(!S.a[0]){box.className='note';box.innerHTML='Escolhe o teu herói (primeira caixa, "Eu") para ver os itens.';return}
+    box.className='';
+    const s=++seq;
+    R().renderRec(box,{heroId:Number(S.a[0]),enemies:S.b.filter(Boolean).map(Number),filters:R().getFilters(),H,alive:()=>my===u.tok()&&s===seq});
+  };
+  const paint=()=>{
+    document.getElementById('ma').innerHTML=col('a','A minha equipa','#7c3aed');
+    document.getElementById('mb').innerHTML=col('b','Equipa inimiga','#e8590c');
+    document.querySelectorAll('#mn select[data-t]').forEach(sel=>sel.onchange=()=>{
+      S[sel.dataset.t][Number(sel.dataset.i)]=sel.value;save();paint();run();
+    });
+  };
+  document.getElementById('mclr').onclick=()=>{S={a:norm(),b:norm()};save();paint();run()};
+  R().filterBar(document.getElementById('mf'),run);
+  paint();run();
 }
 
 async function heroPage(id){
