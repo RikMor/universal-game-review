@@ -226,7 +226,10 @@ td.gc{white-space:nowrap}td.gc .gr{margin-right:6px}
 
 /* lane de cada herói na Equipa manual */
 .lane{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:700;letter-spacing:.2px;border:1px solid var(--line);color:var(--mut);vertical-align:1px}
-.lane.l1{color:var(--tx);border-color:color-mix(in srgb,var(--mode) 55%,var(--line));background:color-mix(in srgb,var(--mode) 12%,transparent)}
+.lane.l0{color:#f5b301;border-color:color-mix(in srgb,#f5b301 55%,var(--line));background:color-mix(in srgb,#f5b301 14%,transparent)}
+.lane.l1{color:#5b9bff;border-color:color-mix(in srgb,#4c8dff 55%,var(--line));background:color-mix(in srgb,#4c8dff 14%,transparent)}
+.lane.l2{color:#2fbf71;border-color:color-mix(in srgb,#2fbf71 55%,var(--line));background:color-mix(in srgb,#2fbf71 14%,transparent)}
+.chk{display:inline-flex;align-items:center;gap:8px;margin-left:12px;font-size:14px;cursor:pointer}.chk input{width:auto}
 .bcats{margin:0 0 10px;padding-left:18px;font-size:13.5px}.bcats li{margin:2px 0}
 
 /* botão de copiar à frente de cada herói */

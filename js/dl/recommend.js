@@ -119,8 +119,8 @@ function buildFrom(res,ctx){
   const en=res.enemies.map(e=>hname(ctx.H,e));
   const cats=[];
   if(res.noTier)cats.push({name:'Jogo todo',desc:'Itens com melhor taxa de vitórias, por ordem média de compra',items:take(res.all,12)});
-  /* a descrição de cada tier diz contra quem a build foi feita (o nome do tier já diz quando comprar) */
-  else PH.forEach(([t,name])=>cats.push({name,desc:en.length?'vs '+en.join(', '):'Meta: sem inimigos escolhidos',items:take(res.tiers[t],res.tiers[t].length,r=>{
+  /* T1–T4 misturam itens que ajudam contra inimigos diferentes: a descrição é genérica e os nomes dos heróis ficam só nos separadores situacionais */
+  else PH.forEach(([t,name])=>cats.push({name,desc:en.length?(en.length===1?'Pensado para o inimigo escolhido':'Pensado para os '+en.length+' inimigos juntos'):'Meta: sem inimigos escolhidos',items:take(res.tiers[t],res.tiers[t].length,r=>{
     const a=[];
     if(r.needs&&r.needs.length)a.push('precisa de '+r.needs.join(', '));
     else if(r.prereq&&r.reqFor&&r.reqFor.length)a.push('para '+r.reqFor.join(', '));
@@ -128,7 +128,7 @@ function buildFrom(res,ctx){
   })}));
   /* um separador por inimigo (como o "Situacional · contra a equipa" do jogo), em vez de uma nota "contra X" em cada item:
      cada item situacional vai para o separador do inimigo contra quem mais ajuda */
-  if(!res.noTier&&res.enemies.length)res.enemies.forEach(e=>{
+  if(!res.noTier&&!ctx.noSituational&&res.enemies.length)res.enemies.forEach(e=>{
     const items=take(res.vs.filter(r=>r.why&&r.why[0]===e),6);
     if(items.length)cats.push({name:'Situacional · contra '+hname(ctx.H,e),desc:'Itens que ajudam contra '+hname(ctx.H,e),items});
   });
