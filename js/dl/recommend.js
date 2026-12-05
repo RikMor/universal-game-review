@@ -115,7 +115,7 @@ async function compute({heroId,enemies,filters}){
 const PH=[[1,'T1 · Lane (início)','Itens baratos para a lane'],[2,'T2 · Início/meio','Primeiras melhorias'],[3,'T3 · Meio de jogo','Itens principais'],[4,'T4 · Final de jogo','Itens de fim de jogo']];
 function buildFrom(res,ctx){
   const used=new Set();
-  const take=(rows,n,note)=>rows.filter(r=>!used.has(r.item)).slice(0,n).map(r=>{used.add(r.item);return{id:r.item,note:note?note(r):undefined}});
+  const take=(rows,n,note)=>rows.filter(r=>!used.has(r.item)).slice(0,n).map(r=>{used.add(r.item);return{id:r.item,note:note?note(r):undefined,row:r}});
   const en=res.enemies.map(e=>hname(ctx.H,e));
   const cats=[];
   if(res.noTier)cats.push({name:'Jogo todo',desc:'Itens com melhor taxa de vitórias, por ordem média de compra',items:take(res.all,12)});
@@ -136,7 +136,7 @@ function buildFrom(res,ctx){
   const out=GA.build.make({heroId:ctx.heroId,
     name:en.length?`${hname(ctx.H,ctx.heroId)} vs ${en.slice(0,3).join(', ')}`:`${hname(ctx.H,ctx.heroId)} (meta)`,
     desc:`Gerado em ${d} (Universal Game Review) com dados da Deadlock API.`,categories:cats});
-  out.cats=cats.filter(c=>c.items.length).map(c=>({name:c.name,n:c.items.length}));
+  out.cats=cats.filter(c=>c.items.length).map(c=>({name:c.name,desc:c.desc,n:c.items.length,rows:c.items.map(x=>x.row)}));
   return out;
 }
 async function copyText(text,ta){
@@ -155,25 +155,23 @@ async function renderRec(el,ctx){
   const iname=id=>I[id]||('Item #'+id);
   const sub=a=>a.length?a.map(e=>hname(ctx.H,e)).join(', '):'';
   const table=(rows,extra,links)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${links?'<th>Ligações</th>':''}${extra?`<th>${extra}</th>`:''}</tr>
-    ${rows.map(r=>`<tr><td>${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>${r.why.length?' <span class="u">contra '+u.esc(sub(r.why))+'</span>':''}`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
-  const phases=res.noTier
-    ?`<h3>Jogo todo</h3><p class="hint">Não consegui ler o tier dos itens, por isso mostro os melhores por ordem média de compra.</p>${table(res.all)}`
-    :PH.map(([t,name,desc])=>`<h3>${u.esc(name)}</h3><p class="hint">${u.esc(desc)}</p>${table(res.tiers[t],res.enemies.length?'Ganho contra a equipa':'',true)}`).join('');
+    ${rows.map(r=>`<tr><td>${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
   const b=buildFrom(res,ctx);
   if(ctx.onBuild)ctx.onBuild(b);
+  /* a página mostra exatamente os separadores e os itens que vão no código da build (igual ao jogo) */
+  const phases=b.cats.map(c=>`<h3>${u.esc(c.name)}</h3><p class="hint">${u.esc(c.desc||'')}</p>${table(c.rows,(!res.noTier&&res.enemies.length)?'Ganho contra a equipa':'',!res.noTier)}`).join('');
   const st=GA.stale?`<div class="note"><b>API indisponível.</b> A usar a cópia guardada${GA.stale.at?' (atualizada há '+Math.max(1,Math.round((Date.now()-GA.stale.at)/3600000))+' h)':''}. Os ganhos contra cada herói inimigo precisam da API, por isso a build mostra só a base do teu herói.</div>`:'';
   el.innerHTML=`${st}${res.warn?`<div class="err"><b>Atenção</b>${u.esc(res.warn)}</div>`:''}
     ${res.enemies.length?`<p class="hint">Inimigos considerados: ${u.esc(sub(res.enemies))}. ${res.missing.length?'Sem dados para: '+u.esc(sub(res.missing))+'. ':''}${res.noCounter?'Sem correção do confronto entre heróis. ':''}As diferenças costumam ser pequenas (1–3 pp): são um desempate, não uma regra.</p>`:''}
-    ${res.enemies.length?`<h3>Melhores contra esta equipa</h3>${table(res.vs,'Ganho contra a equipa')}`:''}
-    <p class="hint">Build completa, do início ao fim (T1 a T4), com os itens situacionais no fim. Cada item de tier alto traz os componentes de que precisa (coluna Ligações). Em cada tier entram primeiro os itens que mais ajudam contra esta equipa e depois os de melhor taxa de vitórias.${res.missingTiers.length?' Faltam dados suficientes para encher o '+res.missingTiers.map(t=>'T'+t).join(', ')+': tenta um período maior ou "Todos os ranks".':''}</p>
+    <p class="hint">Build completa, do início ao fim (T1 a T4), com um separador situacional por inimigo no fim. É a mesma build que vai no código. Cada item de tier alto traz os componentes de que precisa (coluna Ligações). Em cada tier entram primeiro os itens que mais ajudam contra esta equipa e depois os de melhor taxa de vitórias.${res.missingTiers.length?' Faltam dados suficientes para encher o '+res.missingTiers.map(t=>'T'+t).join(', ')+': tenta um período maior ou "Todos os ranks".':''}</p>
     ${phases}
-    <h3>Código da build</h3>
+    ${ctx.hideCode?'':`    <h3>Código da build</h3>
     <div class="tools"><button id="rcb" type="button">Copiar código da build</button><span class="u" id="rcm"></span></div>
-    <p class="hint">No jogo: abre o Build Browser → Criar nova build → carrega no botão de colar. Isto substitui a build que tiveres aberta no editor. O formato do código não é oficial da Valve e pode deixar de funcionar com uma atualização.${b.tooBig?' Esta build passa o limite de 16 000 bytes para publicar.':''}</p>
+    <p class="hint">No jogo: abre o Build Browser → Criar nova build → carrega no botão de colar. Isto substitui a build que tiveres aberta no editor. O formato do código não é oficial da Valve e pode deixar de funcionar com uma atualização.${b.tooBig?' Esta build passa o limite de 16 000 bytes para publicar.':''}</p>`}
     <details class="raw"><summary>Dados brutos (para depurar)</summary><pre>${u.esc(JSON.stringify({item_asset:(GA.raw.items||[]).slice(0,1),item_stats:(GA.raw['item-stats']||[]).slice(0,2)},null,2))}</pre></details>
-    <details class="raw"><summary>Ver o código</summary><textarea id="rct" readonly rows="4" style="width:100%">${u.esc(b.code)}</textarea></details>`;
+    ${ctx.hideCode?'':`<details class="raw"><summary>Ver o código</summary><textarea id="rct" readonly rows="4" style="width:100%">${u.esc(b.code)}</textarea></details>`}`;
   const btn=el.querySelector('#rcb');
-  btn.onclick=async()=>{const ok=await copyText(b.code,el.querySelector('#rct'));el.querySelector('#rcm').textContent=ok?'Copiado!':'Não consegui copiar: abre "Ver o código" e copia à mão.'};
+  if(btn)btn.onclick=async()=>{const ok=await copyText(b.code,el.querySelector('#rct'));el.querySelector('#rcm').textContent=ok?'Copiado!':'Não consegui copiar: abre "Ver o código" e copia à mão.'};
 }
 
 /* ---------- página da partida em direto ---------- */

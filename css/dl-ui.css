@@ -228,3 +228,8 @@ td.gc{white-space:nowrap}td.gc .gr{margin-right:6px}
 .lane{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:700;letter-spacing:.2px;border:1px solid var(--line);color:var(--mut);vertical-align:1px}
 .lane.l1{color:var(--tx);border-color:color-mix(in srgb,var(--mode) 55%,var(--line));background:color-mix(in srgb,var(--mode) 12%,transparent)}
 .bcats{margin:0 0 10px;padding-left:18px;font-size:13.5px}.bcats li{margin:2px 0}
+
+/* botão de copiar à frente de cada herói */
+.tools.slot{align-items:flex-end;flex-wrap:nowrap}.tools.slot label{flex:1 1 auto;min-width:0}
+.cpb{white-space:nowrap;padding:8px 12px;font-size:13px;margin-bottom:0}
+.cpb:disabled{opacity:.4;cursor:default}
