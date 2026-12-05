@@ -4,7 +4,7 @@
    2. Troca ALLOWED pelo endereço do teu site (sem barra no fim).
    3. Copia o endereço do Worker para js/dl/config.js (campo proxy).
    Só aceita GET e só reencaminha para as duas origens abaixo. */
-const ALLOWED = 'https://O-TEU-UTILIZADOR.github.io';
+const ALLOWED = 'https://rikmor.github.io';
 const TARGETS = { '/dl/': 'https://api.deadlock-api.com/', '/assets/': 'https://assets.deadlock-api.com/' };
 
 export default {
