@@ -44,7 +44,7 @@ const setMode=m=>{try{localStorage.setItem(MODE_KEY,m)}catch(e){}};
 const myId=()=>{try{return Number(localStorage.getItem('ga_me'))||null}catch(e){return null}};
 /* Dois menus: o jogador usa o site para si (o meu perfil, a minha partida, builds); o coach estuda os outros. */
 const MENU={
-  player:[['me','O meu perfil',()=>myId()?'#dl/'+myId():'#dl'],['dl','Pesquisar jogador',()=>'#dl'],['live','Partida ao vivo',()=>'#dl/live'],['manual','Equipa manual',()=>'#dl/manual'],['meta','Meta e builds',()=>'#dl/meta']],
+  player:[['me','O meu perfil',()=>myId()?'#dl/'+myId():'#dl'],['dl','Pesquisar jogador',()=>'#dl'],['live','Partida ao vivo',()=>'#dl/live'],['manual','Equipa manual',()=>'#dl/manual'],['meta','Meta e builds',()=>'#dl/meta'],['items','Itens',()=>'#dl/items']],
   coach:[['dl','Analisar jogador',()=>'#dl'],['cmp','Comparar jogadores',()=>'#dl/comparar'],['live','Partidas ao vivo',()=>'#dl/live'],['manual','Equipa manual',()=>'#dl/manual'],['meta','Meta do jogo',()=>'#dl/meta'],['proj','Projetos e treinos',()=>'index.html#deadlock/coach']]
 };
 function setNav(on){
@@ -153,6 +153,76 @@ const itemChip=(IT,x)=>{
   const tip=nm+(i.cost?' · '+i.cost+' souls':'')+(x.t?' · comprado aos '+mmss(x.t):'')+(x.sold?' · vendido/melhorado aos '+mmss(x.sold):'');
   return `<span class="ic${x.sold?' sold':''}" data-slot="${esc(i.slot||'')}" title="${esc(tip)}">${img(i.img)?`<img src="${esc(img(i.img))}" alt="${esc(nm)}" loading="lazy">`:`<span class="icn">${esc(nm)}</span>`}<small>${x.t?mmss(x.t):'&nbsp;'}</small></span>`;
 };
+
+let itN=20,itHero='',itTok=0;
+async function itemsView(box,id,d,ms){
+    if(!box)return;
+    const my=++itTok;
+    const cnt=new Map();ms.forEach(m=>cnt.set(String(m.hero),(cnt.get(String(m.hero))||0)+1));
+    const sample=ms.filter(m=>!itHero||String(m.hero)===String(itHero)).slice(0,itN);
+    box.innerHTML=`<div class="panel"><h2>Itens</h2>
+      <div class="tools"><label>Últimas <select id="itn">${[10,20,30,50].map(v=>`<option value="${v}" ${v===itN?'selected':''}>${v} partidas</option>`).join('')}</select></label>
+        <label>Herói <select id="ith"><option value="">Todos</option>${[...cnt.entries()].sort((a,b)=>b[1]-a[1]).map(([h,c])=>`<option value="${esc(h)}" ${String(h)===String(itHero)?'selected':''}>${esc(heroName(d.heroes,h))} (${c})</option>`).join('')}</select></label></div>
+      <p class="hint">Itens da build final (os que não vendeu nem melhorou) nas partidas escolhidas. Escolhe o modo de jogo, quantas partidas e o herói.</p>
+      <div id="itb">${sample.length?`<div class="load">A carregar 0/${sample.length} partidas…</div>`:'<div class="note">Sem partidas com estes filtros.</div>'}</div></div>`;
+    document.getElementById('itn').onchange=e=>{itN=Number(e.target.value);itemsView(box,id,d,ms)};
+    document.getElementById('ith').onchange=e=>{itHero=e.target.value;itemsView(box,id,d,ms)};
+    if(!sample.length)return;
+    const IT=await itemMap();
+    const res=new Array(sample.length);let i=0,done=0;
+    const worker=async()=>{
+      while(i<sample.length&&my===itTok){
+        const k=i++;
+        try{const r=await DL.myBuild(sample[k].id,id);if(r&&!r.none)res[k]=r}catch(e){}
+        done++;const el=document.querySelector('#itb .load');if(el)el.textContent='A carregar '+done+'/'+sample.length+' partidas…';
+      }
+    };
+    await Promise.all([worker(),worker(),worker()]);
+    if(my!==itTok)return;
+    const rows=sample.map((m,k)=>res[k]?{m,r:res[k]}:null).filter(Boolean);
+    const out=document.getElementById('itb');if(!out)return;
+    if(!rows.length){out.innerHTML='<div class="note">A API não devolveu os itens destas partidas.</div>';return}
+    const agg=new Map();
+    rows.forEach(({m,r})=>{
+      const seen=new Set();
+      r.inv.forEach(([iid,t,sold])=>{
+        if(sold||seen.has(iid))return;seen.add(iid);
+        const a=agg.get(iid)||{n:0,w:0,k:0,ts:0,tn:0};
+        a.n++;if(m.won!=null){a.k++;if(m.won)a.w++}if(t){a.ts+=t;a.tn++}
+        agg.set(iid,a);
+      });
+    });
+    const top=[...agg.entries()].sort((x,y)=>y[1].n-x[1].n||x[0]-y[0]).slice(0,30);
+    const icon=id2=>{const sr=(IT[id2]||{}).img&&img(IT[id2].img);return sr?`<img class="iti" src="${esc(sr)}" alt="" loading="lazy">`:'<span class="iti"></span>'};
+    out.innerHTML=`<h3>Itens mais usados <span class="u">em ${rows.length} partidas</span></h3>
+      <div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Em builds</th><th>Vitórias</th><th>Compra média</th></tr>
+      ${top.map(([iid,a])=>`<tr><td class="itc">${icon(iid)}${esc((IT[iid]||{}).name||('Item #'+iid))}</td><td class="u">${esc((IT[iid]||{}).slot||'–')}</td><td>${a.n} <span class="u">(${Math.round(100*a.n/rows.length)}%)</span></td><td>${a.k?pct(a.w/a.k):'–'}</td><td>${a.tn?mmss(a.ts/a.tn):'–'}</td></tr>`).join('')}</table></div>
+      <h3>Builds das últimas partidas</h3>
+      ${rows.map(({m,r})=>`<div class="irow"><div class="ip">${heroCell(d.heroes,m.hero)}<span class="ipn"><b class="${m.won==null?'u':m.won?'w':'l'}">${m.won==null?'?':m.won?'Vitória':'Derrota'}</b> <span class="u">${m.k}/${m.d}/${m.a}</span></span></div>
+        <div class="ib">${r.inv.filter(x=>!x[2]).map(x=>itemChip(IT,{id:x[0],t:x[1],sold:0})).join('')||'<span class="u">Sem itens.</span>'}</div>
+        <div class="u ic0">${day(m.t)}</div></div>`).join('')}`;
+  }
+
+/* página Itens (separador do menu): os itens que o jogador mais usa, a partir dos dados de cada partida */
+async function itemsPage(id){
+  setNav('items');
+  const my=tok;
+  if(!id){$.innerHTML='<h1>Itens</h1><div class="note">Ainda não escolheste o teu perfil. Abre o teu perfil em <a href="#dl">Pesquisar jogador</a> e carrega em <b>Este sou eu</b>; depois esta página mostra os teus itens. Também podes abrir <code>#dl/items/ID_DA_CONTA</code> para ver outro jogador.</div>';return}
+  $.innerHTML='<div class="load">A carregar o jogador…</div>';
+  let d;
+  try{d=await load(id)}catch(e){home(errBox(e));return}
+  if(my!==tok)return;
+  const present=[...new Set(d.hist.map(m=>m.mk))].filter(k=>k!=='?');
+  let mode='';
+  $.innerHTML=`<h1>Itens <span class="u">de ${esc(d.prof.name)}</span></h1>
+    <p class="mut">Os itens que este jogador mais compra e como lhe correm, medidos nas partidas dele.</p>
+    ${present.length>1?`<div class="tools"><label>Modo <select id="itm"><option value="">Todos</option>${present.map(k=>`<option value="${esc(k)}">${esc(mlabel(k))}</option>`).join('')}</select></label></div>`:''}
+    <div id="pit"></div>`;
+  const go=()=>itemsView(document.getElementById('pit'),id,d,d.hist.filter(m=>!mode||m.mk===mode));
+  const sel=document.getElementById('itm');
+  if(sel)sel.onchange=()=>{mode=sel.value;go()};
+  go();
+}
 
 async function profile(id){
   setNav('dl');
@@ -315,60 +385,12 @@ async function profile(id){
     await Promise.all([worker(),worker(),worker()]);
   };
 
-  /* ---------- separadores do perfil: Visão geral · Itens · Com quem joga ---------- */
-  let ptab='ov',itN=20,itHero='',itTok=0;
+  /* ---------- separadores do perfil: Visão geral · Com quem joga ---------- */
+  let ptab='ov';
   const renderTab=()=>{
     document.querySelectorAll('.ptabs .mtab').forEach(b=>b.classList.toggle('on',b.dataset.pt===ptab));
     document.querySelectorAll('.ppane').forEach(p=>{p.hidden=p.dataset.pp!==ptab});
-    if(ptab==='it')renderItems();
     if(ptab==='pl'&&GA.profileExtras)GA.profileExtras(id,document.getElementById('ppl'));
-  };
-  const renderItems=async()=>{
-    const box=document.getElementById('pit');if(!box)return;
-    const my=++itTok;
-    const cnt=new Map();ms.forEach(m=>cnt.set(String(m.hero),(cnt.get(String(m.hero))||0)+1));
-    const sample=ms.filter(m=>!itHero||String(m.hero)===String(itHero)).slice(0,itN);
-    box.innerHTML=`<div class="panel"><h2>Itens</h2>
-      <div class="tools"><label>Últimas <select id="itn">${[10,20,30,50].map(v=>`<option value="${v}" ${v===itN?'selected':''}>${v} partidas</option>`).join('')}</select></label>
-        <label>Herói <select id="ith"><option value="">Todos</option>${[...cnt.entries()].sort((a,b)=>b[1]-a[1]).map(([h,c])=>`<option value="${esc(h)}" ${String(h)===String(itHero)?'selected':''}>${esc(heroName(d.heroes,h))} (${c})</option>`).join('')}</select></label></div>
-      <p class="hint">Itens da build final (os que não vendeu nem melhorou) nas partidas escolhidas. Segue os modos de jogo e o número de partidas analisadas definidos em cima.</p>
-      <div id="itb">${sample.length?`<div class="load">A carregar 0/${sample.length} partidas…</div>`:'<div class="note">Sem partidas com estes filtros.</div>'}</div></div>`;
-    document.getElementById('itn').onchange=e=>{itN=Number(e.target.value);renderItems()};
-    document.getElementById('ith').onchange=e=>{itHero=e.target.value;renderItems()};
-    if(!sample.length)return;
-    const IT=await itemMap();
-    const res=new Array(sample.length);let i=0,done=0;
-    const worker=async()=>{
-      while(i<sample.length&&my===itTok){
-        const k=i++;
-        try{const r=await DL.myBuild(sample[k].id,id);if(r&&!r.none)res[k]=r}catch(e){}
-        done++;const el=document.querySelector('#itb .load');if(el)el.textContent='A carregar '+done+'/'+sample.length+' partidas…';
-      }
-    };
-    await Promise.all([worker(),worker(),worker()]);
-    if(my!==itTok)return;
-    const rows=sample.map((m,k)=>res[k]?{m,r:res[k]}:null).filter(Boolean);
-    const out=document.getElementById('itb');if(!out)return;
-    if(!rows.length){out.innerHTML='<div class="note">A API não devolveu os itens destas partidas.</div>';return}
-    const agg=new Map();
-    rows.forEach(({m,r})=>{
-      const seen=new Set();
-      r.inv.forEach(([iid,t,sold])=>{
-        if(sold||seen.has(iid))return;seen.add(iid);
-        const a=agg.get(iid)||{n:0,w:0,k:0,ts:0,tn:0};
-        a.n++;if(m.won!=null){a.k++;if(m.won)a.w++}if(t){a.ts+=t;a.tn++}
-        agg.set(iid,a);
-      });
-    });
-    const top=[...agg.entries()].sort((x,y)=>y[1].n-x[1].n||x[0]-y[0]).slice(0,30);
-    const icon=id2=>{const sr=(IT[id2]||{}).img&&img(IT[id2].img);return sr?`<img class="iti" src="${esc(sr)}" alt="" loading="lazy">`:'<span class="iti"></span>'};
-    out.innerHTML=`<h3>Itens mais usados <span class="u">em ${rows.length} partidas</span></h3>
-      <div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Em builds</th><th>Vitórias</th><th>Compra média</th></tr>
-      ${top.map(([iid,a])=>`<tr><td class="itc">${icon(iid)}${esc((IT[iid]||{}).name||('Item #'+iid))}</td><td class="u">${esc((IT[iid]||{}).slot||'–')}</td><td>${a.n} <span class="u">(${Math.round(100*a.n/rows.length)}%)</span></td><td>${a.k?pct(a.w/a.k):'–'}</td><td>${a.tn?mmss(a.ts/a.tn):'–'}</td></tr>`).join('')}</table></div>
-      <h3>Builds das últimas partidas</h3>
-      ${rows.map(({m,r})=>`<div class="irow"><div class="ip">${heroCell(d.heroes,m.hero)}<span class="ipn"><b class="${m.won==null?'u':m.won?'w':'l'}">${m.won==null?'?':m.won?'Vitória':'Derrota'}</b> <span class="u">${m.k}/${m.d}/${m.a}</span></span></div>
-        <div class="ib">${r.inv.filter(x=>!x[2]).map(x=>itemChip(IT,{id:x[0],t:x[1],sold:0})).join('')||'<span class="u">Sem itens.</span>'}</div>
-        <div class="u ic0">${day(m.t)}</div></div>`).join('')}`;
   };
 
   const draw=()=>{
@@ -397,7 +419,7 @@ async function profile(id){
         <div class="panel" id="hbox"></div>
       </aside>
       <section class="pmain">
-        <div class="mtabs ptabs" role="tablist"><button type="button" class="mtab" data-pt="ov">Visão geral</button><button type="button" class="mtab" data-pt="it">Itens</button><button type="button" class="mtab" data-pt="pl">Com quem joga</button></div>
+        <div class="mtabs ptabs" role="tablist"><button type="button" class="mtab" data-pt="ov">Visão geral</button><button type="button" class="mtab" data-pt="pl">Com quem joga</button></div>
         <div class="ppane" data-pp="ov">
         <div class="stats s3">
           <div class="stat"><b>${sm.n}</b><span>partidas</span></div>
@@ -413,7 +435,6 @@ async function profile(id){
         <div class="panel"><h2>Histórico <span class="u hv">${ms.length} partidas · clica numa para ver as duas equipas</span></h2><div id="hist"></div></div>
         <details class="raw"><summary>Dados brutos da API (para depurar)</summary><pre>${esc(JSON.stringify({perfil:GA.raw.profile,mmr:GA.raw.mmr,mmr_historico:GA.raw['mmr-history'],historico_primeiras_3:(GA.raw.history||[]).slice(0,3)},null,2))}</pre></details>
         </div>
-        <div class="ppane" data-pp="it" hidden><div id="pit"></div></div>
         <div class="ppane" data-pp="pl" hidden><div id="ppl"></div></div>
       </section>
     </div>`;
@@ -707,6 +728,7 @@ function route(){
   if(p[0]==='dl'&&p[1]==='compare'&&p[2]&&p[3])return compare(p[2],p[3]);
   if(p[0]==='dl'&&p[1]==='live')return p[2]?liveDetail(p[2]):liveList();
   if(p[0]==='dl'&&p[1]==='match'&&p[2])return matchPage(p[2]);
+  if(p[0]==='dl'&&p[1]==='items')return itemsPage(p[2]||myId());
   if(p[0]==='dl'&&p[1])return profile(p[1]);
   home();
 }

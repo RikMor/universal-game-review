@@ -106,22 +106,34 @@ async function compute({heroId,enemies,filters}){
   }
   return{
     vs:scored.filter(x=>x.score>0).sort((x,y)=>y.score-x.score).slice(0,12).map(x=>({...x,slot:(info[x.item]||{}).slot,tier:(info[x.item]||{}).tier})),
-    tiers,noTier,all,missingTiers,info,
+    tiers,noTier,all,missingTiers,info,pool:rowsB,
     hb,heroM,warn,enemies:uniq,missing:uniq.filter(e=>!per[e]),noCounter:!cs.length
   };
 }
 
 /* ---------- código de build ---------- */
 const PH=[[1,'T1 · Lane (início)','Itens baratos para a lane'],[2,'T2 · Início/meio','Primeiras melhorias'],[3,'T3 · Meio de jogo','Itens principais'],[4,'T4 · Final de jogo','Itens de fim de jogo']];
+/* itens que tiram debuffs/silêncio, procurados pelo nome nos dados do jogo (se não existirem, não aparecem) */
+const UTIL_NAMES=['debuff remover','debuff reducer','counterspell','unstoppable'];
+async function utilIds(){
+  let INF={};try{INF=await DL().itemInfo()}catch(e){}
+  return Object.entries(INF).filter(([id,i])=>UTIL_NAMES.includes(String(i.name||'').toLowerCase())).map(([id])=>Number(id));
+}
 function buildFrom(res,ctx){
   const used=new Set();
   const take=(rows,n,note)=>rows.filter(r=>!used.has(r.item)).slice(0,n).map(r=>{used.add(r.item);return{id:r.item,note:note?note(r):undefined,row:r}});
   const en=res.enemies.map(e=>hname(ctx.H,e));
+  /* descrição de cada tier = quando comprar (do tempo médio de compra dos itens); cada item diz contra que heróis ajuda */
+  const when=(rows,fb)=>{
+    const ts=rows.map(r=>r.t).filter(x=>x!=null&&x>0).sort((a,b)=>a-b);
+    return ts.length>1?`Comprar entre ${mmss(ts[0])} e ${mmss(ts[ts.length-1])}`:ts.length?`Comprar por volta de ${mmss(ts[0])}`:fb;
+  };
+  const vsNote=r=>(r.why&&r.why.length)?'contra '+r.why.map(e=>hname(ctx.H,e)).join(', '):'';
   const cats=[];
   if(res.noTier)cats.push({name:'Jogo todo',desc:'Itens com melhor taxa de vitórias, por ordem média de compra',items:take(res.all,12)});
-  /* T1–T4 misturam itens que ajudam contra inimigos diferentes: a descrição é genérica e os nomes dos heróis ficam só nos separadores situacionais */
-  else PH.forEach(([t,name])=>cats.push({name,desc:en.length?(en.length===1?'Pensado para o inimigo escolhido':'Pensado para os '+en.length+' inimigos juntos'):'Meta: sem inimigos escolhidos',items:take(res.tiers[t],res.tiers[t].length,r=>{
+  else PH.forEach(([t,name,fb])=>cats.push({name,desc:when(res.tiers[t],fb),items:take(res.tiers[t],res.tiers[t].length,r=>{
     const a=[];
+    if(vsNote(r))a.push(vsNote(r));
     if(r.needs&&r.needs.length)a.push('precisa de '+r.needs.join(', '));
     else if(r.prereq&&r.reqFor&&r.reqFor.length)a.push('para '+r.reqFor.join(', '));
     return a.join(' · ');
@@ -129,9 +141,15 @@ function buildFrom(res,ctx){
   /* um separador por inimigo (como o "Situacional · contra a equipa" do jogo), em vez de uma nota "contra X" em cada item:
      cada item situacional vai para o separador do inimigo contra quem mais ajuda */
   if(!res.noTier&&!ctx.noSituational&&res.enemies.length)res.enemies.forEach(e=>{
-    const items=take(res.vs.filter(r=>r.why&&r.why[0]===e),6);
+    const items=take(res.vs.filter(r=>r.why&&r.why[0]===e),6,vsNote);
     if(items.length)cats.push({name:'Situacional · contra '+hname(ctx.H,e),desc:'Itens que ajudam contra '+hname(ctx.H,e),items});
   });
+  /* opcional: itens que limpam debuffs/silêncio (o cálculo é só estatístico e quase nunca os escolhe sozinho) */
+  if(ctx.antiDebuff&&!res.noTier&&ctx.utilIds&&ctx.utilIds.length){
+    const rows=ctx.utilIds.map(id=>{const r=(res.pool||[]).find(x=>x.item===id);return r&&r.m>=30?{...r,slot:(res.info[id]||{}).slot,tier:(res.info[id]||{}).tier,why:[]}:null}).filter(Boolean);
+    const items=take(rows,4,()=>'limpa debuffs e silêncio');
+    if(items.length)cats.push({name:'Situacional · tirar debuffs',desc:'Para quando te silenciam ou stunnam',items});
+  }
   const d=new Date().toLocaleDateString('pt-PT');
   const out=GA.build.make({heroId:ctx.heroId,
     name:en.length?`${hname(ctx.H,ctx.heroId)} vs ${en.slice(0,3).join(', ')}`:`${hname(ctx.H,ctx.heroId)} (meta)`,
@@ -159,7 +177,8 @@ async function renderRec(el,ctx){
   const GAINTIP='Pontos percentuais (pp) a mais na taxa de vitórias com este item contra os inimigos escolhidos, em comparação com a taxa normal do item.';
   const sub=a=>a.length?a.map(e=>hname(ctx.H,e)).join(', '):'';
   const table=(rows,extra,links)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${links?'<th>Ligações</th>':''}${extra?`<th title="${GAINTIP}">${extra} ⓘ</th>`:''}</tr>
-    ${rows.map(r=>`<tr><td class="itc">${iicon(r.item)}${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
+    ${rows.map(r=>`<tr><td class="itc">${iicon(r.item)}${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>${r.why&&r.why.length?' <span class="u">contra '+u.esc(sub(r.why))+'</span>':''}`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
+  if(ctx.antiDebuff&&!ctx.utilIds)ctx.utilIds=await utilIds();
   const b=buildFrom(res,ctx);
   if(ctx.onBuild)ctx.onBuild(b);
   /* a página mostra exatamente os separadores e os itens que vão no código da build (igual ao jogo) */
@@ -254,14 +273,16 @@ GA.profileExtras=async function(id,el){
   el.innerHTML='<div class="panel"><h2>Com quem joga</h2><div class="load">A carregar jogadores…</div></div>';
   const [a,b]=await Promise.allSettled([DL().mateStats(id),DL().enemyStats(id)]);
   if(!document.body.contains(el))return;
-  const mates=a.status==='fulfilled'?a.value:null,foes=b.status==='fulfilled'?b.value:null;
+  /* só jogadores com 2 ou mais partidas (senão a lista fica enorme) */
+  const many=r=>r.status==='fulfilled'?r.value.filter(x=>x.m>=2):null;
+  const mates=many(a),foes=many(b);
   let lim=15;
   const paint=async()=>{
     const ids=[...new Set([...(mates||[]).slice(0,lim),...(foes||[]).slice(0,lim)].map(x=>x.id))];
     let pr={};try{pr=await DL().profiles(ids)}catch(e){}
     if(!document.body.contains(el))return;
     const av=p=>{const sr=p&&p.avatar&&u.img(p.avatar);return sr?`<img class="av sm" src="${u.esc(sr)}" alt="">`:'<span class="av sm"></span>'};
-    const tbl=(rows,hdr,miss)=>rows===null?`<div class="note">${miss}</div>`:rows.length?`<div class="tbw"><table class="t"><tr><th>Jogador</th><th>Partidas</th><th>${hdr}</th></tr>${rows.slice(0,lim).map(r=>`<tr><td class="plc">${av(pr[r.id])}<a href="#dl/${u.esc(r.id)}">${u.esc((pr[r.id]&&pr[r.id].name)||('Jogador '+r.id))}</a></td><td>${r.m}</td><td>${u.pct(r.m?r.w/r.m:null)}</td></tr>`).join('')}</table></div>`:'<div class="note">Sem dados.</div>';
+    const tbl=(rows,hdr,miss)=>rows===null?`<div class="note">${miss}</div>`:rows.length?`<div class="tbw"><table class="t"><tr><th>Jogador</th><th>Partidas</th><th>${hdr}</th></tr>${rows.slice(0,lim).map(r=>`<tr><td class="plc">${av(pr[r.id])}<a href="#dl/${u.esc(r.id)}">${u.esc((pr[r.id]&&pr[r.id].name)||('Jogador '+r.id))}</a></td><td>${r.m}</td><td>${u.pct(r.m?r.w/r.m:null)}</td></tr>`).join('')}</table></div>`:'<div class="note">Nenhum jogador com 2 ou mais partidas.</div>';
     const more=Math.max((mates||[]).length,(foes||[]).length)>lim&&lim<60;
     el.innerHTML=`<div class="plgrid"><div class="panel"><h2>Jogou com <span class="u hv">na mesma equipa</span></h2>${tbl(mates,'Vitórias juntos','A API não devolveu os companheiros.')}</div>
       <div class="panel"><h2>Jogou contra <span class="u hv">na equipa adversária</span></h2>${tbl(foes,'As tuas vitórias','A API não devolveu os adversários.')}</div></div>
@@ -304,5 +325,5 @@ GA.friendIcon=function(fr,id,nameOf){
 };
 GA.friendLegend=fr=>fr&&fr.groups?`<span class="frl"><b>Amigos / duos</b> (estimativa pelas partidas juntos): os jogadores com o mesmo ícone colorido jogam juntos — ${[...new Set(Object.values(fr.of).map(f=>f.color))].map(c=>`<span class="fico" style="color:${c}"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="8" cy="8" r="3.4"/><circle cx="16.5" cy="9" r="2.9"/><path d="M2 20c0-3.6 2.7-6 6-6s6 2.4 6 6z"/></svg></span>`).join(' ')}</span>`:'';
 
-GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom,copyText};
+GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom,copyText,utilIds};
 })();
