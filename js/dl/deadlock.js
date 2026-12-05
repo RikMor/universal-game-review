@@ -16,7 +16,8 @@ function routes(kind,path){
   /* assets: a API principal (/v1/assets/…) é a fonte confirmada; o host de assets fica como reserva */
   const r=kind==='assets'?[{u:API+path.replace('/v2/','/v1/assets/')},{u:ASSETS+path}]:[{u:API+path}];
   const px=(GA.config&&GA.config.proxy||'').replace(/\/$/,'');
-  if(px)r.push({u:px+(kind==='assets'?'/assets':'/dl')+path});
+  /* o Worker usa sempre a API principal (/dl/…): o host assets.deadlock-api.com não resolve (erro 1016 do Cloudflare) */
+  if(px)r.push({u:px+'/dl'+(kind==='assets'?path.replace('/v2/','/v1/assets/'):path)});
   if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname))r.push({u:(kind==='assets'?'/proxy/assets':'/proxy/dl')+path,local:true});
   return r;
 }
