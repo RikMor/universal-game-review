@@ -119,7 +119,8 @@ function buildFrom(res,ctx){
   const en=res.enemies.map(e=>hname(ctx.H,e));
   const cats=[];
   if(res.noTier)cats.push({name:'Jogo todo',desc:'Itens com melhor taxa de vitórias, por ordem média de compra',items:take(res.all,12)});
-  else PH.forEach(([t,name,desc])=>cats.push({name,desc,items:take(res.tiers[t],res.tiers[t].length,r=>{
+  /* a descrição de cada tier diz contra quem a build foi feita (o nome do tier já diz quando comprar) */
+  else PH.forEach(([t,name])=>cats.push({name,desc:en.length?'vs '+en.join(', '):'Meta: sem inimigos escolhidos',items:take(res.tiers[t],res.tiers[t].length,r=>{
     const a=[];
     if(r.needs&&r.needs.length)a.push('precisa de '+r.needs.join(', '));
     else if(r.prereq&&r.reqFor&&r.reqFor.length)a.push('para '+r.reqFor.join(', '));
