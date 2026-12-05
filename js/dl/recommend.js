@@ -153,9 +153,13 @@ async function renderRec(el,ctx){
   try{[res,I]=await Promise.all([compute(ctx),DL().items()])}catch(e){if(ctx.alive&&!ctx.alive())return;el.innerHTML=u.errBox(e);return}
   if(ctx.alive&&!ctx.alive())return;
   const iname=id=>I[id]||('Item #'+id);
+  /* ícones dos itens (vêm dos mesmos dados dos nomes; se faltarem, só aparece o nome) */
+  let INF={};try{INF=await DL().itemInfo()}catch(e){}
+  const iicon=id=>{const im=(INF[id]||{}).img,src=im&&u.img(im);return src?`<img class="iti" src="${u.esc(src)}" alt="" loading="lazy">`:'<span class="iti"></span>'};
+  const GAINTIP='Pontos percentuais (pp) a mais na taxa de vitórias com este item contra os inimigos escolhidos, em comparação com a taxa normal do item.';
   const sub=a=>a.length?a.map(e=>hname(ctx.H,e)).join(', '):'';
-  const table=(rows,extra,links)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${links?'<th>Ligações</th>':''}${extra?`<th>${extra}</th>`:''}</tr>
-    ${rows.map(r=>`<tr><td>${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
+  const table=(rows,extra,links)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${links?'<th>Ligações</th>':''}${extra?`<th title="${GAINTIP}">${extra} ⓘ</th>`:''}</tr>
+    ${rows.map(r=>`<tr><td class="itc">${iicon(r.item)}${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
   const b=buildFrom(res,ctx);
   if(ctx.onBuild)ctx.onBuild(b);
   /* a página mostra exatamente os separadores e os itens que vão no código da build (igual ao jogo) */
@@ -163,7 +167,7 @@ async function renderRec(el,ctx){
   const st=GA.stale?`<div class="note"><b>API indisponível.</b> A usar a cópia guardada${GA.stale.at?' (atualizada há '+Math.max(1,Math.round((Date.now()-GA.stale.at)/3600000))+' h)':''}. Os ganhos contra cada herói inimigo precisam da API, por isso a build mostra só a base do teu herói.</div>`:'';
   el.innerHTML=`${st}${res.warn?`<div class="err"><b>Atenção</b>${u.esc(res.warn)}</div>`:''}
     ${res.enemies.length?`<p class="hint">Inimigos considerados: ${u.esc(sub(res.enemies))}. ${res.missing.length?'Sem dados para: '+u.esc(sub(res.missing))+'. ':''}${res.noCounter?'Sem correção do confronto entre heróis. ':''}As diferenças costumam ser pequenas (1–3 pp): são um desempate, não uma regra.</p>`:''}
-    <p class="hint">Build completa, do início ao fim (T1 a T4), com um separador situacional por inimigo no fim. É a mesma build que vai no código. Cada item de tier alto traz os componentes de que precisa (coluna Ligações). Em cada tier entram primeiro os itens que mais ajudam contra esta equipa e depois os de melhor taxa de vitórias.${res.missingTiers.length?' Faltam dados suficientes para encher o '+res.missingTiers.map(t=>'T'+t).join(', ')+': tenta um período maior ou "Todos os ranks".':''}</p>
+    <p class="hint">Build completa, do início ao fim (T1 a T4), com um separador situacional por inimigo no fim. É a mesma build que vai no código. Cada item de tier alto traz os componentes de que precisa (coluna Ligações). Em cada tier entram primeiro os itens que mais ajudam contra esta equipa e depois os de melhor taxa de vitórias. O ganho em pp (pontos percentuais) diz quanto a taxa de vitórias com o item sobe contra esta equipa, em relação à taxa normal do item: +1,4 pp é, por exemplo, passar de 55,0% para 56,4%.${res.missingTiers.length?' Faltam dados suficientes para encher o '+res.missingTiers.map(t=>'T'+t).join(', ')+': tenta um período maior ou "Todos os ranks".':''}</p>
     ${phases}
     ${ctx.hideCode?'':`    <h3>Código da build</h3>
     <div class="tools"><button id="rcb" type="button">Copiar código da build</button><span class="u" id="rcm"></span></div>
@@ -244,18 +248,27 @@ GA.liveExtras=function(o){
   el.querySelector('#ldu').click();
 };
 
-/* ---------- perfil: com quem joga ---------- */
-GA.profileExtras=function(id,el){
+/* ---------- perfil: com quem joga (carrega sozinho; com quem jogou e contra quem) ---------- */
+GA.profileExtras=async function(id,el){
   const u=U();
-  el.innerHTML=`<div class="panel"><h2>Com quem joga</h2><div class="tools"><button class="ghost" id="pmb" type="button">Ver companheiros frequentes</button></div><div id="pmr"></div></div>`;
-  el.querySelector('#pmb').onclick=async()=>{
-    const box=el.querySelector('#pmr');box.innerHTML='<div class="load">A carregar…</div>';
-    try{
-      const mates=(await DL().mateStats(id)).slice(0,10),pr=await DL().profiles(mates.map(m=>m.id));
-      box.innerHTML=mates.length?`<div class="tbw"><table class="t"><tr><th>Jogador</th><th>Partidas juntos</th><th>Vitórias juntos</th></tr>
-        ${mates.map(m=>`<tr><td><a href="#dl/${u.esc(m.id)}">${u.esc((pr[m.id]&&pr[m.id].name)||('Jogador '+m.id))}</a></td><td>${m.m}</td><td>${u.pct(m.m?m.w/m.m:null)}</td></tr>`).join('')}</table></div>`:'<div class="note">Sem dados.</div>';
-    }catch(e){box.innerHTML=u.errBox(e)}
+  el.innerHTML='<div class="panel"><h2>Com quem joga</h2><div class="load">A carregar jogadores…</div></div>';
+  const [a,b]=await Promise.allSettled([DL().mateStats(id),DL().enemyStats(id)]);
+  if(!document.body.contains(el))return;
+  const mates=a.status==='fulfilled'?a.value:null,foes=b.status==='fulfilled'?b.value:null;
+  let lim=15;
+  const paint=async()=>{
+    const ids=[...new Set([...(mates||[]).slice(0,lim),...(foes||[]).slice(0,lim)].map(x=>x.id))];
+    let pr={};try{pr=await DL().profiles(ids)}catch(e){}
+    if(!document.body.contains(el))return;
+    const av=p=>{const sr=p&&p.avatar&&u.img(p.avatar);return sr?`<img class="av sm" src="${u.esc(sr)}" alt="">`:'<span class="av sm"></span>'};
+    const tbl=(rows,hdr,miss)=>rows===null?`<div class="note">${miss}</div>`:rows.length?`<div class="tbw"><table class="t"><tr><th>Jogador</th><th>Partidas</th><th>${hdr}</th></tr>${rows.slice(0,lim).map(r=>`<tr><td class="plc">${av(pr[r.id])}<a href="#dl/${u.esc(r.id)}">${u.esc((pr[r.id]&&pr[r.id].name)||('Jogador '+r.id))}</a></td><td>${r.m}</td><td>${u.pct(r.m?r.w/r.m:null)}</td></tr>`).join('')}</table></div>`:'<div class="note">Sem dados.</div>';
+    const more=Math.max((mates||[]).length,(foes||[]).length)>lim&&lim<60;
+    el.innerHTML=`<div class="plgrid"><div class="panel"><h2>Jogou com <span class="u hv">na mesma equipa</span></h2>${tbl(mates,'Vitórias juntos','A API não devolveu os companheiros.')}</div>
+      <div class="panel"><h2>Jogou contra <span class="u hv">na equipa adversária</span></h2>${tbl(foes,'As tuas vitórias','A API não devolveu os adversários.')}</div></div>
+      ${more?'<div class="tools"><button class="ghost" id="plm" type="button">Mostrar mais</button></div>':''}`;
+    const mb=el.querySelector('#plm');if(mb)mb.onclick=()=>{lim=Math.min(60,lim+15);paint()};
   };
+  paint();
 };
 
 /* ---------- amigos / duos: deteção automática e ícone colorido ---------- */

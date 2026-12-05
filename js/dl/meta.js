@@ -184,6 +184,8 @@ async function manual(){
         if(e.key==='ArrowDown'){e.preventDefault();if(list.hidden)show(false);else{act=Math.min(cur.length-1,act+1);mark()}}
         else if(e.key==='ArrowUp'){e.preventDefault();act=Math.max(0,act-1);mark()}
         else if(e.key==='Enter'){e.preventDefault();const h=cur[act>=0?act:0];if(h!=null&&!list.hidden)pick(h)}
+        /* Tab = Enter: escolhe o herói em destaque (só se escreveste algo) e passa à caixa seguinte; sem texto, o Tab anda normalmente */
+        else if(e.key==='Tab'&&!e.shiftKey&&!list.hidden&&act>=0&&cur[act]!=null){e.preventDefault();pick(cur[act])}
         else if(e.key==='Escape'){inp.value=S[t][i]?hn(S[t][i]):'';close();inp.blur()}
       };
       inp.onblur=()=>{setTimeout(()=>{close();inp.value=S[t][i]?hn(S[t][i]):''},120)};

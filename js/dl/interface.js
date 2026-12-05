@@ -315,6 +315,62 @@ async function profile(id){
     await Promise.all([worker(),worker(),worker()]);
   };
 
+  /* ---------- separadores do perfil: Visão geral · Itens · Com quem joga ---------- */
+  let ptab='ov',itN=20,itHero='',itTok=0;
+  const renderTab=()=>{
+    document.querySelectorAll('.ptabs .mtab').forEach(b=>b.classList.toggle('on',b.dataset.pt===ptab));
+    document.querySelectorAll('.ppane').forEach(p=>{p.hidden=p.dataset.pp!==ptab});
+    if(ptab==='it')renderItems();
+    if(ptab==='pl'&&GA.profileExtras)GA.profileExtras(id,document.getElementById('ppl'));
+  };
+  const renderItems=async()=>{
+    const box=document.getElementById('pit');if(!box)return;
+    const my=++itTok;
+    const cnt=new Map();ms.forEach(m=>cnt.set(String(m.hero),(cnt.get(String(m.hero))||0)+1));
+    const sample=ms.filter(m=>!itHero||String(m.hero)===String(itHero)).slice(0,itN);
+    box.innerHTML=`<div class="panel"><h2>Itens</h2>
+      <div class="tools"><label>Últimas <select id="itn">${[10,20,30,50].map(v=>`<option value="${v}" ${v===itN?'selected':''}>${v} partidas</option>`).join('')}</select></label>
+        <label>Herói <select id="ith"><option value="">Todos</option>${[...cnt.entries()].sort((a,b)=>b[1]-a[1]).map(([h,c])=>`<option value="${esc(h)}" ${String(h)===String(itHero)?'selected':''}>${esc(heroName(d.heroes,h))} (${c})</option>`).join('')}</select></label></div>
+      <p class="hint">Itens da build final (os que não vendeu nem melhorou) nas partidas escolhidas. Segue os modos de jogo e o número de partidas analisadas definidos em cima.</p>
+      <div id="itb">${sample.length?`<div class="load">A carregar 0/${sample.length} partidas…</div>`:'<div class="note">Sem partidas com estes filtros.</div>'}</div></div>`;
+    document.getElementById('itn').onchange=e=>{itN=Number(e.target.value);renderItems()};
+    document.getElementById('ith').onchange=e=>{itHero=e.target.value;renderItems()};
+    if(!sample.length)return;
+    const IT=await itemMap();
+    const res=new Array(sample.length);let i=0,done=0;
+    const worker=async()=>{
+      while(i<sample.length&&my===itTok){
+        const k=i++;
+        try{const r=await DL.myBuild(sample[k].id,id);if(r&&!r.none)res[k]=r}catch(e){}
+        done++;const el=document.querySelector('#itb .load');if(el)el.textContent='A carregar '+done+'/'+sample.length+' partidas…';
+      }
+    };
+    await Promise.all([worker(),worker(),worker()]);
+    if(my!==itTok)return;
+    const rows=sample.map((m,k)=>res[k]?{m,r:res[k]}:null).filter(Boolean);
+    const out=document.getElementById('itb');if(!out)return;
+    if(!rows.length){out.innerHTML='<div class="note">A API não devolveu os itens destas partidas.</div>';return}
+    const agg=new Map();
+    rows.forEach(({m,r})=>{
+      const seen=new Set();
+      r.inv.forEach(([iid,t,sold])=>{
+        if(sold||seen.has(iid))return;seen.add(iid);
+        const a=agg.get(iid)||{n:0,w:0,k:0,ts:0,tn:0};
+        a.n++;if(m.won!=null){a.k++;if(m.won)a.w++}if(t){a.ts+=t;a.tn++}
+        agg.set(iid,a);
+      });
+    });
+    const top=[...agg.entries()].sort((x,y)=>y[1].n-x[1].n||x[0]-y[0]).slice(0,30);
+    const icon=id2=>{const sr=(IT[id2]||{}).img&&img(IT[id2].img);return sr?`<img class="iti" src="${esc(sr)}" alt="" loading="lazy">`:'<span class="iti"></span>'};
+    out.innerHTML=`<h3>Itens mais usados <span class="u">em ${rows.length} partidas</span></h3>
+      <div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Em builds</th><th>Vitórias</th><th>Compra média</th></tr>
+      ${top.map(([iid,a])=>`<tr><td class="itc">${icon(iid)}${esc((IT[iid]||{}).name||('Item #'+iid))}</td><td class="u">${esc((IT[iid]||{}).slot||'–')}</td><td>${a.n} <span class="u">(${Math.round(100*a.n/rows.length)}%)</span></td><td>${a.k?pct(a.w/a.k):'–'}</td><td>${a.tn?mmss(a.ts/a.tn):'–'}</td></tr>`).join('')}</table></div>
+      <h3>Builds das últimas partidas</h3>
+      ${rows.map(({m,r})=>`<div class="irow"><div class="ip">${heroCell(d.heroes,m.hero)}<span class="ipn"><b class="${m.won==null?'u':m.won?'w':'l'}">${m.won==null?'?':m.won?'Vitória':'Derrota'}</b> <span class="u">${m.k}/${m.d}/${m.a}</span></span></div>
+        <div class="ib">${r.inv.filter(x=>!x[2]).map(x=>itemChip(IT,{id:x[0],t:x[1],sold:0})).join('')||'<span class="u">Sem itens.</span>'}</div>
+        <div class="u ic0">${day(m.t)}</div></div>`).join('')}`;
+  };
+
   const draw=()=>{
     disposeCharts();
     pool=d.hist.filter(m=>m.mk==='?'||sel.has(m.mk));
@@ -324,25 +380,25 @@ async function profile(id){
     let sk=0,skw=null;for(const m of ms){if(m.won==null)break;if(skw==null)skw=m.won;if(m.won!==skw)break;sk++}
     $.innerHTML=`
     <div class="phead">${img(d.prof.avatar)?`<img class="av lg" src="${esc(img(d.prof.avatar))}" alt="">`:'<span class="av lg"></span>'}
-      <div><h1>${esc(d.prof.name)}<span id="rkpill"></span></h1>
-      <div class="meta">ID da conta ${esc(id)} · SteamID64 ${esc(DL.toSteam64(id))}${d.prof.url&&img(d.prof.url)?` · <a href="${esc(img(d.prof.url))}" target="_blank" rel="noopener">perfil Steam</a>`:''}</div></div>
-      <div class="sp"></div></div>
-    <div class="pstrow" id="pst"></div>
+      <div class="pid"><h1>${esc(d.prof.name)}<span id="rkpill"></span></h1>
+      <div class="meta">ID da conta ${esc(id)} · SteamID64 ${esc(DL.toSteam64(id))}${d.prof.url&&img(d.prof.url)?` · <a href="${esc(img(d.prof.url))}" target="_blank" rel="noopener">perfil Steam</a>`:''}</div>
+      <div class="pstrow" id="pst"></div></div>
+      <div class="pctl">
     ${present.length>1?`<div class="mpills" role="group" aria-label="Modos de jogo"><span class="u">Modos de jogo</span>${present.map(k=>`<button type="button" class="mp${sel.has(k)?' on':''}" data-k="${k}">${esc(mlabel(k))} <small>${cnt(k)}</small></button>`).join('')}</div>`:''}
     <div class="tools">
       <label>Partidas analisadas <select id="nsel">${[0,20,50,100].map(v=>`<option value="${v}" ${v===N?'selected':''}>${v||'Todas ('+pool.length+')'}</option>`).join('')}</select></label>
       <button class="ghost" id="meb" type="button" title="Guarda este perfil como o teu, para a partida em direto te reconhecer">Este sou eu</button><span class="u" id="lvm"></span>
-      <div class="sp"></div>
       <form id="cf" class="row"><input type="text" id="cq" placeholder="Comparar com (Steam ID)" aria-label="Comparar com outro jogador"><button class="ghost">Comparar</button></form>
-    </div>
+    </div></div></div>
     <div class="pgrid">
       <aside class="pside">
         <div id="rkbox"></div>
         ${recentHTML()}
         <div class="panel" id="hbox"></div>
-        <div id="pextra"></div>
       </aside>
       <section class="pmain">
+        <div class="mtabs ptabs" role="tablist"><button type="button" class="mtab" data-pt="ov">Visão geral</button><button type="button" class="mtab" data-pt="it">Itens</button><button type="button" class="mtab" data-pt="pl">Com quem joga</button></div>
+        <div class="ppane" data-pp="ov">
         <div class="stats s3">
           <div class="stat"><b>${sm.n}</b><span>partidas</span></div>
           <div class="stat"><b>${pct(sm.wr)}</b><span>vitórias (${sm.wins}/${sm.known})</span></div>
@@ -356,9 +412,13 @@ async function profile(id){
         </div>
         <div class="panel"><h2>Histórico <span class="u hv">${ms.length} partidas · clica numa para ver as duas equipas</span></h2><div id="hist"></div></div>
         <details class="raw"><summary>Dados brutos da API (para depurar)</summary><pre>${esc(JSON.stringify({perfil:GA.raw.profile,mmr:GA.raw.mmr,mmr_historico:GA.raw['mmr-history'],historico_primeiras_3:(GA.raw.history||[]).slice(0,3)},null,2))}</pre></details>
+        </div>
+        <div class="ppane" data-pp="it" hidden><div id="pit"></div></div>
+        <div class="ppane" data-pp="pl" hidden><div id="ppl"></div></div>
       </section>
     </div>`;
-    if(GA.profileExtras)GA.profileExtras(id,document.getElementById('pextra'));
+    document.querySelectorAll('.ptabs .mtab').forEach(b=>b.onclick=()=>{ptab=b.dataset.pt;renderTab()});
+    renderTab();
     document.getElementById('meb').onclick=()=>{try{localStorage.setItem('ga_me',String(id));document.getElementById('lvm').textContent='Guardado: nas partidas em direto vou reconhecer-te.'}catch(e){document.getElementById('lvm').textContent='Não consegui guardar neste navegador.'}};
     document.querySelectorAll('.mpills .mp').forEach(b=>b.onclick=()=>{
       const k=b.dataset.k,n=new Set(sel);

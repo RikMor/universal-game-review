@@ -191,15 +191,22 @@ async function match(id){
   rate(players);
   return{id,players,dur:mi.duration_s||0,t:(mi.start_time||0)*1000,win:teamNum(mi.winning_team),mode:mi.match_mode,gmode:mi.game_mode,mk:modeKey(mi.match_mode,mi.game_mode)};
 }
-/* Nota e posição de um jogador numa partida, para a lista do histórico. Fica guardado 60 dias no navegador. */
-async function myRating(mid,acct){
-  const k='rt:'+mid+':'+acct,c=lcGet(k,60*864e5);
-  if(c)return c.none?null:c;
+/* O que um jogador fez numa partida (herói, resultado, build, nota e posição). Fica guardado 60 dias no navegador;
+   alimenta a nota do histórico e o separador Itens do perfil com um único pedido por partida. */
+async function myBuild(mid,acct){
+  const k='mm:'+mid+':'+acct,c=lcGet(k,60*864e5);
+  if(c)return c;
   const M=await match(mid);
   const p=M.players.find(x=>String(x.id)===String(acct));
-  const v=p&&p.grade?{grade:p.grade,pos:p.pos,score:p.score,n:M.players.length}:{none:1};
+  const v=p?{hero:p.hero,win:M.win==null?null:M.win===p.team,inv:p.inv.map(x=>[x.id,x.t,x.sold]),
+    grade:p.grade||null,pos:p.pos||null,score:p.score||null,n:M.players.length}:{none:1};
   lcSet(k,v);
-  return v.none?null:v;
+  return v;
+}
+/* Nota e posição de um jogador numa partida, para a lista do histórico. */
+async function myRating(mid,acct){
+  const v=await myBuild(mid,acct);
+  return v.none||!v.grade?null:{grade:v.grade,pos:v.pos,score:v.score,n:v.n};
 }
 /* Vantagem de souls da equipa 0 sobre a equipa 1, ao longo do tempo. */
 function leadSeries(players){
@@ -366,6 +373,12 @@ async function counterStats(f){
   return cached('cs:'+qs(o),H3,async()=>arr(await get('api','/v1/analytics/hero-counter-stats?'+qs(o),'hero-counter-stats'))
     .map(r=>({h:r.hero_id,e:r.enemy_hero_id??r.counter_hero_id,m:r.matches_played??r.matches??((r.wins||0)+(r.losses||0)),w:r.wins??0})).filter(r=>r.h!=null&&r.e!=null));
 }
+/* Contra quem o jogador mais joga (equipa adversária). */
+async function enemyStats(id){
+  return cached('es:'+id,3600e3,async()=>arr(await get('api','/v1/players/'+id+'/enemy-stats','enemies:'+id))
+    .map(r=>({id:r.enemy_id??r.enemy_account_id??r.account_id,m:r.matches_played??(Array.isArray(r.matches)?r.matches.length:r.matches)??0,w:r.wins??0})).filter(r=>r.id!=null)
+    .sort((a,b)=>b.m-a.m).slice(0,60));
+}
 /* Com quem o jogador mais joga (companheiros de equipa). */
 async function mateStats(id){
   return cached('ms:'+id,3600e3,async()=>arr(await get('api','/v1/players/'+id+'/mate-stats','mates:'+id))
@@ -437,5 +450,5 @@ async function items(){
   return map;
 }
 
-GA.deadlock={MODES,TIERS,modeKey,parseId,toSteam64,searchName,profile,profiles,rank,rankEstimate,rankImages,rankImg,badge,history,match,myRating,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
+GA.deadlock={MODES,TIERS,modeKey,parseId,toSteam64,searchName,profile,profiles,rank,rankEstimate,rankImages,rankImg,badge,history,match,myBuild,myRating,enemyStats,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
 })();
