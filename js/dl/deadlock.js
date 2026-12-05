@@ -157,6 +157,23 @@ async function history(id,fresh){
 
 /* ---------- partida ---------- */
 const teamNum=t=>{if(typeof t==='number')return t;const m=String(t==null?'':t).match(/(\d)\s*$/);return m?Number(m[1]):null};
+/* Nota (S/A/B/C/D) e posição (#1–#12) de cada jogador DENTRO da partida. Fórmula própria (não é a do Tracklock):
+   compara cada jogador com a média dos 12 em 4 coisas — abates+assistências/2 (30%), mortes (20%), souls (25%) e dano (25%;
+   se a API não trouxe o dano, 40% / 25% / 35%). 100 = média da partida. S ≥ 135 · A ≥ 112 · B ≥ 92 · C ≥ 72 · D abaixo. */
+function rate(ps){
+  if(!ps||ps.length<2)return;
+  const n=ps.length,avg=f=>ps.reduce((s,p)=>s+f(p),0)/n,cl=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+  const imp=p=>p.k+p.a*0.5,aI=avg(imp)||1,aD=avg(p=>p.d),aN=avg(p=>p.nw)||1;
+  const hasDmg=ps.every(p=>p.dmg!=null&&p.dmg>=0),aG=hasDmg?(avg(p=>p.dmg)||1):1;
+  ps.forEach(p=>{
+    const c=[cl(imp(p)/aI,0,2.5),cl((aD+.5)/(p.d+.5),0,2),cl(p.nw/aN,0,2)],W=hasDmg?[.30,.20,.25]:[.40,.25,.35];
+    let v=c.reduce((s,x,i)=>s+x*W[i],0);
+    if(hasDmg)v+=cl(p.dmg/aG,0,2.5)*.25;
+    p.score=Math.round(v*100);
+    p.grade=p.score>=135?'S':p.score>=112?'A':p.score>=92?'B':p.score>=72?'C':'D';
+  });
+  ps.slice().sort((a,b)=>b.score-a.score||b.nw-a.nw).forEach((p,i)=>{p.pos=i+1});
+}
 async function match(id){
   const j=await get('api','/v1/matches/'+id+'/metadata','match');
   const mi=(j&&j.match_info)||j||{};
@@ -167,9 +184,21 @@ async function match(id){
       nw:p.net_worth??last.net_worth??0,lh:p.last_hits??last.creep_kills??0,dn:p.denies??last.denies??0,
       lvl:p.level??null,dmg:last.player_damage??null,heal:last.player_healing??null,
       series:st.map(s=>({t:s.time_stamp_s,nw:s.net_worth})).filter(s=>s.t!=null&&s.nw!=null),
-      items:arr(p.items).filter(i=>i&&i.item_id&&!i.sold_time_s).map(i=>i.item_id)};
+      items:arr(p.items).filter(i=>i&&i.item_id&&!i.sold_time_s).map(i=>i.item_id),
+      inv:arr(p.items).filter(i=>i&&i.item_id).map(i=>({id:i.item_id,t:Number(i.game_time_s)||0,sold:Number(i.sold_time_s)||0})).sort((a,b)=>a.t-b.t)};
   });
+  rate(players);
   return{id,players,dur:mi.duration_s||0,t:(mi.start_time||0)*1000,win:teamNum(mi.winning_team),mode:mi.match_mode,gmode:mi.game_mode,mk:modeKey(mi.match_mode,mi.game_mode)};
+}
+/* Nota e posição de um jogador numa partida, para a lista do histórico. Fica guardado 60 dias no navegador. */
+async function myRating(mid,acct){
+  const k='rt:'+mid+':'+acct,c=lcGet(k,60*864e5);
+  if(c)return c.none?null:c;
+  const M=await match(mid);
+  const p=M.players.find(x=>String(x.id)===String(acct));
+  const v=p&&p.grade?{grade:p.grade,pos:p.pos,score:p.score,n:M.players.length}:{none:1};
+  lcSet(k,v);
+  return v.none?null:v;
 }
 /* Vantagem de souls da equipa 0 sobre a equipa 1, ao longo do tempo. */
 function leadSeries(players){
@@ -387,10 +416,16 @@ const tierOf=i=>{
 };
 const SLOTS={weapon:'Arma',armor:'Vitalidade',vitality:'Vitalidade',tech:'Espírito',spirit:'Espírito'};
 const slotOf=i=>{const v=String(i.item_slot_type||i.slot||'').toLowerCase();return SLOTS[v]||null};
+const itemImg=i=>{
+  for(const k of['shop_image_small','shop_image_small_webp','image','image_webp','shop_image','shop_image_webp'])
+    if(typeof i[k]==='string'&&/^https:\/\//.test(i[k]))return i[k];
+  const im=i.images;
+  return im&&typeof im==='object'?(Object.values(im).find(v=>typeof v==='string'&&/^https:\/\/.+\.(png|webp|jpg|jpeg|svg)/i.test(v))||''):'';
+};
 async function itemInfo(){
   const raw=await assetMap('/v2/items','items'),map={};
   const byCls={};
-  Object.values(raw).forEach(i=>{map[i.id]={name:i.name,tier:tierOf(i),slot:slotOf(i),cost:i.cost??null,comps:i.component_items||i.components||[]};if(i.class_name)byCls[i.class_name]=i.id});
+  Object.values(raw).forEach(i=>{map[i.id]={name:i.name,tier:tierOf(i),slot:slotOf(i),cost:i.cost??null,img:itemImg(i),comps:i.component_items||i.components||[]};if(i.class_name)byCls[i.class_name]=i.id});
   /* ligações: componentes (itens de tier mais baixo) que este item exige para ser comprado */
   Object.values(map).forEach(m=>{m.comps=(m.comps||[]).map(c=>typeof c==='number'?c:byCls[c]).filter(x=>x!=null&&map[x])});
   return map;
@@ -401,5 +436,5 @@ async function items(){
   return map;
 }
 
-GA.deadlock={MODES,TIERS,modeKey,parseId,toSteam64,searchName,profile,profiles,rank,rankEstimate,rankImages,rankImg,badge,history,match,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
+GA.deadlock={MODES,TIERS,modeKey,parseId,toSteam64,searchName,profile,profiles,rank,rankEstimate,rankImages,rankImg,badge,history,match,myRating,leadSeries,active,liveEvents,heroes,items,itemInfo,heroStats,itemStats,counterStats,mateStats};
 })();

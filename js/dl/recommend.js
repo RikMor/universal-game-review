@@ -121,16 +121,22 @@ function buildFrom(res,ctx){
   if(res.noTier)cats.push({name:'Jogo todo',desc:'Itens com melhor taxa de vitórias, por ordem média de compra',items:take(res.all,12)});
   else PH.forEach(([t,name,desc])=>cats.push({name,desc,items:take(res.tiers[t],res.tiers[t].length,r=>{
     const a=[];
-    if(r.why&&r.why.length)a.push('contra '+r.why.map(e=>hname(ctx.H,e)).join(', '));
     if(r.needs&&r.needs.length)a.push('precisa de '+r.needs.join(', '));
     else if(r.prereq&&r.reqFor&&r.reqFor.length)a.push('para '+r.reqFor.join(', '));
     return a.join(' · ');
   })}));
-  if(!res.noTier&&en.length)cats.push({name:'Situacional · contra a equipa',desc:'vs '+en.join(', '),items:take(res.vs,10,r=>r.why.length?('contra '+r.why.map(e=>hname(ctx.H,e)).join(', ')):'')});
+  /* um separador por inimigo (como o "Situacional · contra a equipa" do jogo), em vez de uma nota "contra X" em cada item:
+     cada item situacional vai para o separador do inimigo contra quem mais ajuda */
+  if(!res.noTier&&res.enemies.length)res.enemies.forEach(e=>{
+    const items=take(res.vs.filter(r=>r.why&&r.why[0]===e),6);
+    if(items.length)cats.push({name:'Situacional · contra '+hname(ctx.H,e),desc:'Itens que ajudam contra '+hname(ctx.H,e),items});
+  });
   const d=new Date().toLocaleDateString('pt-PT');
-  return GA.build.make({heroId:ctx.heroId,
+  const out=GA.build.make({heroId:ctx.heroId,
     name:en.length?`${hname(ctx.H,ctx.heroId)} vs ${en.slice(0,3).join(', ')}`:`${hname(ctx.H,ctx.heroId)} (meta)`,
     desc:`Gerado em ${d} (Universal Game Review) com dados da Deadlock API.`,categories:cats});
+  out.cats=cats.filter(c=>c.items.length).map(c=>({name:c.name,n:c.items.length}));
+  return out;
 }
 async function copyText(text,ta){
   try{await navigator.clipboard.writeText(text);return true}catch(e){}
@@ -141,6 +147,7 @@ async function copyText(text,ta){
 async function renderRec(el,ctx){
   const u=U();
   el.innerHTML='<div class="load">A calcular os itens…</div>';
+  if(ctx.onBuild)ctx.onBuild(null);
   let res,I;
   try{[res,I]=await Promise.all([compute(ctx),DL().items()])}catch(e){if(ctx.alive&&!ctx.alive())return;el.innerHTML=u.errBox(e);return}
   if(ctx.alive&&!ctx.alive())return;
@@ -152,6 +159,7 @@ async function renderRec(el,ctx){
     ?`<h3>Jogo todo</h3><p class="hint">Não consegui ler o tier dos itens, por isso mostro os melhores por ordem média de compra.</p>${table(res.all)}`
     :PH.map(([t,name,desc])=>`<h3>${u.esc(name)}</h3><p class="hint">${u.esc(desc)}</p>${table(res.tiers[t],res.enemies.length?'Ganho contra a equipa':'',true)}`).join('');
   const b=buildFrom(res,ctx);
+  if(ctx.onBuild)ctx.onBuild(b);
   const st=GA.stale?`<div class="note"><b>API indisponível.</b> A usar a cópia guardada${GA.stale.at?' (atualizada há '+Math.max(1,Math.round((Date.now()-GA.stale.at)/3600000))+' h)':''}. Os ganhos contra cada herói inimigo precisam da API, por isso a build mostra só a base do teu herói.</div>`:'';
   el.innerHTML=`${st}${res.warn?`<div class="err"><b>Atenção</b>${u.esc(res.warn)}</div>`:''}
     ${res.enemies.length?`<p class="hint">Inimigos considerados: ${u.esc(sub(res.enemies))}. ${res.missing.length?'Sem dados para: '+u.esc(sub(res.missing))+'. ':''}${res.noCounter?'Sem correção do confronto entre heróis. ':''}As diferenças costumam ser pequenas (1–3 pp): são um desempate, não uma regra.</p>`:''}
@@ -284,5 +292,5 @@ GA.friendIcon=function(fr,id,nameOf){
 };
 GA.friendLegend=fr=>fr&&fr.groups?`<span class="frl"><b>Amigos / duos</b> (estimativa pelas partidas juntos): os jogadores com o mesmo ícone colorido jogam juntos — ${[...new Set(Object.values(fr.of).map(f=>f.color))].map(c=>`<span class="fico" style="color:${c}"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="8" cy="8" r="3.4"/><circle cx="16.5" cy="9" r="2.9"/><path d="M2 20c0-3.6 2.7-6 6-6s6 2.4 6 6z"/></svg></span>`).join(' ')}</span>`:'';
 
-GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom};
+GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom,copyText};
 })();

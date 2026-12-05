@@ -142,6 +142,17 @@ const emblem=(rk,imgs)=>{
   return `<span class="rkimg">${svg}${src?`<img src="${esc(src)}" alt="" onerror="this.remove()">`:''}</span>`;
 };
 const MC=new Map(); /* detalhes de partidas já abertas */
+const RTC=new Map(); /* nota e posição do jogador por partida (para o histórico) */
+/* nota (S–D) e posição (#1–#12) dentro da partida */
+const gradeB=(g,pos,n)=>g?`<span class="gr g${g}" title="Nota ${g} · posição ${pos}${n?' de '+n:''} na partida">${g}</span><span class="gp${pos===1?' top':''}">#${pos}</span>`:'';
+const mmss=s=>Math.floor(s/60)+':'+String(Math.round(s%60)).padStart(2,'0');
+let ITP=null;
+const itemMap=()=>ITP||(ITP=DL.itemInfo().catch(()=>{ITP=null;return{}}));
+const itemChip=(IT,x)=>{
+  const i=IT[x.id]||{},nm=i.name||('Item #'+x.id);
+  const tip=nm+(i.cost?' · '+i.cost+' souls':'')+(x.t?' · comprado aos '+mmss(x.t):'')+(x.sold?' · vendido/melhorado aos '+mmss(x.sold):'');
+  return `<span class="ic${x.sold?' sold':''}" data-slot="${esc(i.slot||'')}" title="${esc(tip)}">${img(i.img)?`<img src="${esc(img(i.img))}" alt="${esc(nm)}" loading="lazy">`:`<span class="icn">${esc(nm)}</span>`}<small>${x.t?mmss(x.t):'&nbsp;'}</small></span>`;
+};
 
 async function profile(id){
   setNav('dl');
@@ -232,17 +243,27 @@ async function profile(id){
       MC.set(m.id,M);
     }
     if(!M.players.length)return`<div class="u" style="padding:14px">A API não devolveu os jogadores desta partida.</div>`;
+    const IT=await itemMap();
     const teams=[0,1].map(t=>M.players.filter(p=>p.team===t));
     M.players.filter(p=>p.team!==0&&p.team!==1).forEach(p=>teams[0].push(p));
     const me=M.players.find(p=>String(p.id)===String(id));
     const hasDmg=M.players.some(p=>p.dmg!=null);
     const nm=p=>(M.names[p.id]&&M.names[p.id].name)||(p.id?'Jogador '+p.id:'Anónimo');
     const tot=t=>teams[t].reduce((a,p)=>({k:a.k+p.k,d:a.d+p.d,a:a.a+p.a,nw:a.nw+p.nw}),{k:0,d:0,a:0,nw:0});
-    const tr=p=>`<tr class="${p===me?'me':''}"><td>${heroCell(d.heroes,p.hero)}</td><td>${p.id?`<a href="#dl/${esc(p.id)}">${esc(nm(p))}</a>`:'Anónimo'}</td><td>${p.k} / ${p.d} / ${p.a}</td><td>${f2(S.kda(p.k,p.d,p.a))}</td><td>${souls(p.nw)}</td><td>${p.lh} / ${p.dn}</td>${hasDmg?`<td>${p.dmg==null?'–':souls(p.dmg)}</td><td>${p.heal==null?'–':souls(p.heal)}</td>`:''}</tr>`;
+    const tr=p=>`<tr class="${p===me?'me':''}"><td>${heroCell(d.heroes,p.hero)}</td><td>${p.id?`<a href="#dl/${esc(p.id)}">${esc(nm(p))}</a>`:'Anónimo'}</td><td class="gc">${gradeB(p.grade,p.pos,M.players.length)}</td><td>${p.k} / ${p.d} / ${p.a}</td><td>${f2(S.kda(p.k,p.d,p.a))}</td><td>${souls(p.nw)}</td><td>${p.lh} / ${p.dn}</td>${hasDmg?`<td>${p.dmg==null?'–':souls(p.dmg)}</td><td>${p.heal==null?'–':souls(p.heal)}</td>`:''}</tr>`;
     const tbl=t=>`<div class="mtm ${M.win==null?'':M.win===t?'tmw':'tml'}"><div class="mth"><b>${M.win==null?'Equipa '+(t+1):M.win===t?'Vitória':'Derrota'}</b><span class="u">Equipa ${t+1}${me&&teams[t].includes(me)?' · equipa de '+esc(d.prof.name):''}</span></div>
-      <div class="tbw"><table class="t"><tr><th>Herói</th><th>Jogador</th><th>K / D / A</th><th>KDA</th><th>Souls</th><th>LH / DN</th>${hasDmg?'<th>Dano</th><th>Cura</th>':''}</tr>${teams[t].map(tr).join('')}</table></div></div>`;
+      <div class="tbw"><table class="t"><tr><th>Herói</th><th>Jogador</th><th>Nota</th><th>K / D / A</th><th>KDA</th><th>Souls</th><th>LH / DN</th>${hasDmg?'<th>Dano</th><th>Cura</th>':''}</tr>${teams[t].map(tr).join('')}</table></div></div>`;
     const bar=(lab,a,b)=>{const s=(a+b)||1;return`<div class="tbar"><span>${souls(a)}</span><div class="bb"><i style="width:${Math.round(a/s*100)}%"></i></div><span>${souls(b)}</span><em>${lab}</em></div>`};
-    return `${tbl(0)}${bar('Total kills',tot(0).k,tot(1).k)}${bar('Total souls',tot(0).nw,tot(1).nw)}${tbl(1)}
+    const build=p=>{
+      let inv=p.inv&&p.inv.length?p.inv:(p.items||[]).map(i=>({id:i,t:0,sold:0}));
+      const fin=inv.filter(x=>!x.sold).length;
+      return `<div class="irow${p===me?' me':''}"><div class="ip">${heroCell(d.heroes,p.hero)}<span class="ipn">${p.id?`<a href="#dl/${esc(p.id)}">${esc(nm(p))}</a>`:'Anónimo'}</span>${gradeB(p.grade,p.pos,M.players.length)}</div>
+        <div class="ib">${inv.length?inv.map(x=>itemChip(IT,x)).join(''):'<span class="u">Sem itens na resposta da API.</span>'}</div><div class="u ic0">${fin} itens</div></div>`;
+    };
+    const itTeam=t=>`<div class="mtm ${M.win==null?'':M.win===t?'tmw':'tml'}"><div class="mth"><b>${M.win==null?'Equipa '+(t+1):M.win===t?'Vitória':'Derrota'}</b><span class="u">Equipa ${t+1}</span></div>${teams[t].map(build).join('')}</div>`;
+    return `<div class="mtabs" role="tablist"><button type="button" class="mtab on" data-t="ov">Visão geral</button><button type="button" class="mtab" data-t="it">Itens</button></div>
+      <div class="mpane" data-p="ov">${tbl(0)}${bar('Total kills',tot(0).k,tot(1).k)}${bar('Total souls',tot(0).nw,tot(1).nw)}${tbl(1)}</div>
+      <div class="mpane" data-p="it" hidden><div class="itools"><span class="u">Ordem de compra · passa o rato por cima para ver o nome, o custo e o minuto</span><button type="button" class="ghost mbtn mtog">Mostrar itens vendidos/melhorados</button></div>${itTeam(0)}${itTeam(1)}</div>
       <div class="mfoot"><span class="u">${dur(M.dur)} · ${day(M.t)}</span><a href="#dl/match/${esc(m.id)}">Abrir a página completa da partida →</a></div>`;
   };
 
@@ -253,6 +274,7 @@ async function profile(id){
       <span class="mhero">${heroCell(d.heroes,m.hero)}</span>
       <span class="mres"><b class="${cl}">${res}</b><small class="u">${esc(mlabel(m.mk))} · ${day(m.t)} · ${ago(m.t)}</small></span>
       <span class="mk3"><b>${m.k} / ${m.d} / ${m.a}</b><small class="u">${f2(S.kda(m.k,m.d,m.a))} KDA</small></span>
+      <span class="mgr" title="Nota e posição na partida">${RTC.has(String(m.id))?(RTC.get(String(m.id))?gradeB(RTC.get(String(m.id)).grade,RTC.get(String(m.id)).pos,RTC.get(String(m.id)).n):'<span class="u">–</span>'):'<span class="u">…</span>'}</span>
       <span class="mso"><b>${souls(m.nw)}</b><small class="u">souls</small></span>
       <span class="mdu"><b>${dur(m.dur)}</b><small class="u">duração</small></span>
       <span class="mcv" aria-hidden="true">⌄</span></button><div class="mdt"${isOpen?'':' hidden'}></div></div>`;
@@ -261,7 +283,7 @@ async function profile(id){
     const m=ms.find(x=>String(x.id)===row.dataset.id),box=row.querySelector('.mdt');
     if(!m||box.dataset.ok)return;
     box.innerHTML='<div class="load" style="padding:18px">A carregar a partida…</div>';
-    try{box.innerHTML=await detailHTML(m);box.dataset.ok='1'}catch(e){box.innerHTML=errBox(e)}
+    try{box.innerHTML=await detailHTML(m);box.dataset.ok='1';const M=MC.get(m.id),me=M&&M.players.find(p=>String(p.id)===String(id));if(me&&me.grade){const r={grade:me.grade,pos:me.pos,score:me.score,n:M.players.length};RTC.set(String(m.id),r);paintRating(m.id,r)}}catch(e){box.innerHTML=errBox(e)}
   };
   const paintHist=()=>{
     const el=document.getElementById('hist');if(!el)return;
@@ -272,6 +294,25 @@ async function profile(id){
     const mo=document.getElementById('hmore'),ml=document.getElementById('hless');
     if(mo)mo.onclick=()=>{HN+=10;paintHist()};
     if(ml)ml.onclick=()=>{HN=10;paintHist()};
+    fillRatings().catch(()=>{});
+  };
+  /* nota e posição de cada partida visível: vai buscar os dados da partida (3 de cada vez) e guarda no navegador */
+  const paintRating=(mid,r)=>{
+    const el=document.querySelector(`.mrow[data-id="${CSS.escape(String(mid))}"] .mgr`);
+    if(el)el.innerHTML=r?gradeB(r.grade,r.pos,r.n):'<span class="u">–</span>';
+  };
+  let rtTok=0;
+  const fillRatings=async()=>{
+    const my=++rtTok,vis=ms.slice(0,HN),todo=vis.filter(m=>!RTC.has(String(m.id)));
+    let i=0;
+    const worker=async()=>{
+      while(i<todo.length&&my===rtTok){
+        const m=todo[i++];let r=null;
+        try{r=await DL.myRating(m.id,id)}catch(e){continue}
+        RTC.set(String(m.id),r);paintRating(m.id,r);
+      }
+    };
+    await Promise.all([worker(),worker(),worker()]);
   };
 
   const draw=()=>{
@@ -327,6 +368,10 @@ async function profile(id){
     document.getElementById('nsel').onchange=e=>{N=Number(e.target.value);HN=10;draw()};
     document.getElementById('cf').onsubmit=e=>{e.preventDefault();const p=DL.parseId(document.getElementById('cq').value);if(p.id)location.hash='#dl/compare/'+id+'/'+p.id};
     document.getElementById('hist').onclick=e=>{
+      const tb=e.target.closest('.mtab');
+      if(tb){const dt=tb.closest('.mdt');dt.querySelectorAll('.mtab').forEach(b=>b.classList.toggle('on',b===tb));dt.querySelectorAll('.mpane').forEach(p=>{p.hidden=p.dataset.p!==tb.dataset.t});return}
+      const tg=e.target.closest('.mtog');
+      if(tg){const pn=tg.closest('.mpane'),on=pn.classList.toggle('show-sold');tg.textContent=on?'Esconder itens vendidos/melhorados':'Mostrar itens vendidos/melhorados';return}
       const h=e.target.closest('.mh');if(!h||e.target.closest('a'))return;
       const row=h.parentNode,k=row.dataset.id,box=row.querySelector('.mdt');
       if(open.has(k)){open.delete(k);row.classList.remove('open');box.hidden=true;h.setAttribute('aria-expanded','false')}
@@ -386,9 +431,9 @@ async function matchPage(id){
   const tot=t=>teams[t].reduce((a,p)=>({k:a.k+p.k,d:a.d+p.d,a:a.a+p.a,nw:a.nw+p.nw}),{k:0,d:0,a:0,nw:0});
   const hasDmg=M.players.some(p=>p.dmg!=null);
   const table=t=>`<div class="panel ${M.win===t?'winner':''}"><h2>${tname(t)}${M.win===t?' <span class="w">· Vitória</span>':M.win!=null?' <span class="u">· Derrota</span>':''}</h2><div class="tbw"><table class="t">
-    <tr><th>Herói</th><th>Jogador</th><th>K / D / A</th><th>KDA</th><th>Souls</th><th>LH / DN</th>${hasDmg?'<th>Dano</th><th>Cura</th>':''}</tr>
-    ${teams[t].map(p=>`<tr><td>${heroCell(H,p.hero)}</td><td>${p.id?`<a href="#dl/${esc(p.id)}">${esc(name(p))}</a><span class="pnf" data-pid="${esc(p.id)}"></span>`:'Anónimo'}</td><td>${p.k} / ${p.d} / ${p.a}</td><td>${f2(S.kda(p.k,p.d,p.a))}</td><td>${souls(p.nw)}</td><td>${p.lh} / ${p.dn}</td>${hasDmg?`<td>${p.dmg==null?'–':souls(p.dmg)}</td><td>${p.heal==null?'–':souls(p.heal)}</td>`:''}</tr>`).join('')}
-    <tr class="tot"><td colspan="2">Total</td><td>${tot(t).k} / ${tot(t).d} / ${tot(t).a}</td><td>${f2(S.kda(tot(t).k,tot(t).d,tot(t).a))}</td><td>${souls(tot(t).nw)}</td><td colspan="${hasDmg?3:1}"></td></tr></table></div></div>`;
+    <tr><th>Herói</th><th>Jogador</th><th>Nota</th><th>K / D / A</th><th>KDA</th><th>Souls</th><th>LH / DN</th>${hasDmg?'<th>Dano</th><th>Cura</th>':''}</tr>
+    ${teams[t].map(p=>`<tr><td>${heroCell(H,p.hero)}</td><td>${p.id?`<a href="#dl/${esc(p.id)}">${esc(name(p))}</a><span class="pnf" data-pid="${esc(p.id)}"></span>`:'Anónimo'}</td><td class="gc">${gradeB(p.grade,p.pos,M.players.length)}</td><td>${p.k} / ${p.d} / ${p.a}</td><td>${f2(S.kda(p.k,p.d,p.a))}</td><td>${souls(p.nw)}</td><td>${p.lh} / ${p.dn}</td>${hasDmg?`<td>${p.dmg==null?'–':souls(p.dmg)}</td><td>${p.heal==null?'–':souls(p.heal)}</td>`:''}</tr>`).join('')}
+    <tr class="tot"><td colspan="3">Total</td><td>${tot(t).k} / ${tot(t).d} / ${tot(t).a}</td><td>${f2(S.kda(tot(t).k,tot(t).d,tot(t).a))}</td><td>${souls(tot(t).nw)}</td><td colspan="${hasDmg?3:1}"></td></tr></table></div></div>`;
   const lead=DL.leadSeries(M.players),hasSeries=M.players.some(p=>p.series.length>1);
   $.innerHTML=`<span class="crumb" onclick="history.back()">← Voltar</span>
   <div class="phead"><div><h1>Partida ${esc(id)}</h1><div class="meta">${M.win!=null?esc(tname(M.win))+' venceu · ':''}${dur(M.dur)} · ${day(M.t)}</div></div></div>
