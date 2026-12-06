@@ -113,10 +113,9 @@ async function manual(){
   /* caixa de escrita com sugestões: escreves e aparecem os heróis que combinam (sem os já escolhidos) */
   const col=(t,title,color)=>`<div class="panel"><h2 style="color:${color}">${title}</h2>${S[t].map((c,i)=>`<div class="tools slot"><label>${t==='a'?(i===0?'Eu':'Aliado '+(i+1)):'Inimigo '+(i+1)}<span class="lane l${i>>1}" title="Lane onde joga (dois heróis por lane)">${LN[i>>1]}</span><div class="cb" data-t="${t}" data-i="${i}">${c?hicon(c):''}<input type="text" class="cbi" autocomplete="off" spellcheck="false" placeholder="Escreve o nome do herói…" value="${c?u.esc(hn(c)):''}" aria-label="Herói"><button type="button" class="cbx" tabindex="-1" title="Limpar" aria-label="Limpar" ${c?'':'hidden'}>×</button><div class="cbl" role="listbox" hidden></div></div></label><button type="button" class="ghost cpb" data-t="${t}" data-i="${i}" ${c?'':'disabled'} title="Copiar o código da build deste herói contra a equipa contrária">Copiar build</button></div>`).join('')}</div>`;
   document.getElementById('mn').innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start"><div id="ma"></div><div id="mb"></div></div><textarea id="mct" readonly aria-hidden="true" tabindex="-1" style="position:absolute;left:-9999px;top:0;width:1px;height:1px"></textarea>
-    <div class="tools"><button class="ghost" id="mclr" type="button">Limpar tudo</button><label class="chk" title="Se desligares, a build (página e código copiado) fica só com T1 a T4"><input type="checkbox" id="msit"> Incluir separadores situacionais (um por inimigo) na build</label></div>
+    <div class="tools"><button class="ghost" id="mclr" type="button">Limpar tudo</button></div>
     <div class="panel"><h2>Itens recomendados</h2><p class="hint">Escolhe o campeão de que queres ver a build. Os inimigos são os da equipa contrária a esse campeão.</p><div class="tools"><label>Ver os itens de <select id="msel"></select></label><div id="mf" class="row"></div></div><div id="mr" class="note">Escolhe pelo menos um herói para ver os itens.</div></div>`;
-  let seq=0,view=['a',0],sit=true;
-  try{sit=localStorage.getItem('ga_sit')!=='0'}catch(e){}
+  let seq=0,view=['a',0];const sit=true;
   const filled=()=>[['a',S.a],['b',S.b]].flatMap(([t,arr])=>arr.map((h,i)=>h?[t,i,h]:null).filter(Boolean));
   const opp=t=>(t==='a'?S.b:S.a).filter(Boolean).map(Number);
   const slotName=(t,i)=>t==='a'?(i===0?'Eu':'Aliado '+(i+1)):'Inimigo '+(i+1);
@@ -195,9 +194,6 @@ async function manual(){
   };
   document.getElementById('mclr').onclick=()=>{S={a:norm(),b:norm()};save();paint();run()};
   R().filterBar(document.getElementById('mf'),run);
-  const cb=document.getElementById('msit');
-  cb.checked=sit;
-  cb.onchange=()=>{sit=cb.checked;try{localStorage.setItem('ga_sit',sit?'1':'0')}catch(e){}run()};
   paint();run();
 }
 
