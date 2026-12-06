@@ -95,7 +95,7 @@ async function items(){
 async function manual(){
   const u=U(),my=u.tok();
   u.setNav('manual');
-  u.$.innerHTML=`<h1>Equipa manual</h1><p class="mut">Escolhe os heróis da tua equipa (o primeiro és tu) e os da equipa inimiga. Os itens recomendados são calculados contra os inimigos escolhidos. Fica guardado neste navegador.</p><div id="mn"><div class="load">A carregar…</div></div>`;
+  u.$.innerHTML=`<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap"><div style="flex:1 1 320px;min-width:0"><h1>Equipa manual</h1><p class="mut">Escolhe os heróis da tua equipa (o primeiro és tu) e os da equipa inimiga. Os itens recomendados são calculados contra os inimigos escolhidos. Fica guardado neste navegador.</p></div><button class="ghost" id="mclr" type="button">Limpar tudo</button></div><div id="mn"><div class="load">A carregar…</div></div>`;
   let H;
   try{H=await DL().heroes()}catch(e){u.$.innerHTML=u.errBox(e);return}
   if(my!==u.tok())return;
@@ -111,9 +111,8 @@ async function manual(){
   const hn=h=>R().hname(H,h);
   const hicon=h=>H[h]&&u.img(H[h].icon)?`<img src="${u.esc(u.img(H[h].icon))}" alt="" loading="lazy">`:'<span class="cbp"></span>';
   /* caixa de escrita com sugestões: escreves e aparecem os heróis que combinam (sem os já escolhidos) */
-  const col=(t,title,color)=>`<div class="panel"><h2 style="color:${color}">${title}</h2>${S[t].map((c,i)=>`<div class="tools slot"><label>${t==='a'?'Aliado '+(i+1):'Inimigo '+(i+1)}<span class="lane l${i>>1}" title="Lane onde joga (dois heróis por lane)">${LN[i>>1]}</span><div class="cb" data-t="${t}" data-i="${i}">${c?hicon(c):''}<input type="text" class="cbi" autocomplete="off" spellcheck="false" placeholder="Escreve o nome do herói…" value="${c?u.esc(hn(c)):''}" aria-label="Herói"><button type="button" class="cbx" tabindex="-1" title="Limpar" aria-label="Limpar" ${c?'':'hidden'}>×</button><div class="cbl" role="listbox" hidden></div></div></label><button type="button" class="ghost cpb" data-t="${t}" data-i="${i}" ${c?'':'disabled'} title="Copiar o código da build deste herói contra a equipa contrária">Copiar build</button></div>`).join('')}</div>`;
+  const col=(t,title,color)=>`<div class="panel"><h2 style="color:${color};display:flex;align-items:center;justify-content:space-between;gap:10px"><span>${title}</span><button type="button" class="ghost mclt" data-t="${t}" style="color:var(--text,inherit)">Limpar equipa</button></h2>${S[t].map((c,i)=>`<div class="tools slot"><label>${t==='a'?'Aliado '+(i+1):'Inimigo '+(i+1)}<span class="lane l${i>>1}" title="Lane onde joga (dois heróis por lane)">${LN[i>>1]}</span><div class="cb" data-t="${t}" data-i="${i}">${c?hicon(c):''}<input type="text" class="cbi" autocomplete="off" spellcheck="false" placeholder="Escreve o nome do herói…" value="${c?u.esc(hn(c)):''}" aria-label="Herói"><button type="button" class="cbx" tabindex="-1" title="Limpar" aria-label="Limpar" ${c?'':'hidden'}>×</button><div class="cbl" role="listbox" hidden></div></div></label><button type="button" class="ghost cpb" data-t="${t}" data-i="${i}" ${c?'':'disabled'} title="Copiar o código da build deste herói contra a equipa contrária">Copiar build</button></div>`).join('')}</div>`;
   document.getElementById('mn').innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start"><div id="ma"></div><div id="mb"></div></div><textarea id="mct" readonly aria-hidden="true" tabindex="-1" style="position:absolute;left:-9999px;top:0;width:1px;height:1px"></textarea>
-    <div class="tools"><button class="ghost" id="mclr" type="button">Limpar tudo</button></div>
     <div class="panel"><h2>Itens recomendados</h2><p class="hint">Escolhe o campeão de que queres ver a build. Os inimigos são os da equipa contrária a esse campeão.</p><div class="tools"><label>Ver os itens de <select id="msel"></select></label><div id="mf" class="row"></div></div><div id="mr" class="note">Escolhe pelo menos um herói para ver os itens.</div></div>`;
   let seq=0,view=['a',0];const sit=true;
   const filled=()=>[['a',S.a],['b',S.b]].flatMap(([t,arr])=>arr.map((h,i)=>h?[t,i,h]:null).filter(Boolean));
@@ -155,6 +154,7 @@ async function manual(){
     document.getElementById('ma').innerHTML=col('a','A minha equipa','#7c3aed');
     document.getElementById('mb').innerHTML=col('b','Equipa inimiga','#e8590c');
     document.querySelectorAll('#mn .cpb').forEach(b=>{b.onclick=()=>copyBuild(b)});
+    document.querySelectorAll('#mn .mclt').forEach(b=>{b.onclick=()=>{S[b.dataset.t]=norm();save();paint();run()}});
     document.querySelectorAll('#mn .cb').forEach(box=>{
       const t=box.dataset.t,i=Number(box.dataset.i),inp=box.querySelector('.cbi'),list=box.querySelector('.cbl'),clr=box.querySelector('.cbx');
       let act=-1,cur=[];
