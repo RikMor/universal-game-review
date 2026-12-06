@@ -37,25 +37,44 @@ async function compute({heroId,enemies,filters}){
   const hrow=hs.find(r=>r.hero===heroId),hb=hrow&&hrow.m?hrow.w/hrow.m:null,heroM=hrow?hrow.m:null;
   const per={};
   await pool(uniq,3,async e=>{try{const rows=await D.itemStats(heroId,e,filters);per[e]=new Map(rows.map(r=>[r.item,r]))}catch(err){per[e]=null}});
+  /* Sinal geral (todos os heróis): quando este herói tem poucas partidas com um item contra um inimigo, olha-se também
+     para como esse item corre contra esse inimigo em geral. O efeito médio do inimigo em todos os itens é retirado, para
+     ficar só o efeito do item, e o sinal pesa menos do que o do próprio herói. */
+  let gbase=null;const gper={},shift={};
+  try{
+    const g0=await D.itemStats(null,null,filters);
+    gbase=new Map(g0.map(r=>[r.item,r]));
+    await pool(uniq,3,async e=>{try{const rows=await D.itemStats(null,e,filters);gper[e]=new Map(rows.map(r=>[r.item,r]))}catch(err){gper[e]=null}});
+    uniq.forEach(e=>{
+      if(!gper[e])return;
+      const ds=[];gper[e].forEach((r,id)=>{const b=gbase.get(id);if(b&&b.m>=500&&r.m>=200)ds.push(r.w/r.m-b.w/b.m)});
+      ds.sort((x,y)=>x-y);shift[e]=ds.length?ds[ds.length>>1]:0;
+    });
+  }catch(err){gbase=null}
   const maxM=Math.max(0,...base.map(r=>r.m));
   const warn=heroM&&maxM>heroM*1.8?'Os números parecem de todos os heróis juntos: o filtro por herói pode não estar a funcionar na API. Vê os dados brutos.':'';
-  const minM=Math.max(100,(heroM||0)*0.01);
+  const minM=Math.max(100,(heroM||0)*0.01),minS=Math.min(minM,40);
   const delta={};
   uniq.forEach(e=>{const c=cs.find(r=>r.h===heroId&&r.e===e);delta[e]=(c&&c.m>=30&&hb!=null)?c.w/c.m-hb:0});
-  const have=uniq.filter(e=>per[e]);
+  const denom=Math.max(1,uniq.filter(e=>per[e]||(gper[e]&&gbase)).length);
   const scored=[];
   base.forEach(b=>{
-    if(b.m<minM)return;
+    if(b.m<minS)return;
     const bw=b.w/b.m;let sum=0,n=0;const parts=[];
-    have.forEach(e=>{
-      const r=per[e].get(b.item);
-      if(!r||r.m<30)return;
-      const lift=((r.w/r.m)-bw-delta[e])*(r.m/(r.m+250));
-      sum+=lift;n++;parts.push({e,lift,n:r.m});
+    uniq.forEach(e=>{
+      let lift=null,sz=0;
+      const r=per[e]&&per[e].get(b.item);
+      if(r&&r.m>=30){lift=((r.w/r.m)-bw-delta[e])*(r.m/(r.m+250));sz=r.m}
+      else if(gbase&&gper[e]&&shift[e]!=null){
+        const g=gper[e].get(b.item),gb=gbase.get(b.item);
+        if(g&&gb&&g.m>=200&&gb.m>=500){lift=((g.w/g.m)-(gb.w/gb.m)-shift[e])*(g.m/(g.m+250))*0.6;sz=g.m}
+      }
+      if(lift==null)return;
+      sum+=lift;n++;parts.push({e,lift,n:sz});
     });
     if(!n)return;
     parts.sort((x,y)=>y.lift-x.lift);
-    scored.push({...b,wr:bw,score:sum/have.length,why:parts.filter(p=>p.lift>0).slice(0,2).map(p=>p.e)});
+    scored.push({...b,wr:bw,score:sum/denom,why:parts.filter(p=>p.lift>0).slice(0,2).map(p=>p.e)});
   });
   /* Build completa: obrigatoriamente T1, T2, T3 e T4 (do início ao fim do jogo).
      Em cada tier: 1.º os itens que mais ajudam contra esta equipa; 2.º os de melhor taxa de vitórias
@@ -74,8 +93,8 @@ async function compute({heroId,enemies,filters}){
       const sc=scoreOf.get(r.item),i=info[r.item];
       ch.push({...r,tier:t,slot:i.slot,score:sc&&sc.score>0?sc.score:undefined,why:sc&&sc.score>0?sc.why:[]});
     };
-    pl.filter(r=>r.m>=minM&&scoreOf.has(r.item)&&scoreOf.get(r.item).score>0)
-      .sort((x,y)=>scoreOf.get(y.item).score-scoreOf.get(x.item).score).slice(0,Math.ceil(NEED[t]*0.4)).forEach(add);
+    pl.filter(r=>r.m>=minS&&scoreOf.has(r.item)&&scoreOf.get(r.item).score>0)
+      .sort((x,y)=>scoreOf.get(y.item).score-scoreOf.get(x.item).score).slice(0,Math.ceil(NEED[t]*0.5)).forEach(add);
     [minM,30,1].forEach(th=>pl.filter(r=>r.m>=th).forEach(add));
     tiers[t]=ch.sort(byTime);
     if(ch.length<NEED[t])missingTiers.push(t);
@@ -106,19 +125,13 @@ async function compute({heroId,enemies,filters}){
   }
   return{
     vs:scored.filter(x=>x.score>0).sort((x,y)=>y.score-x.score).slice(0,12).map(x=>({...x,slot:(info[x.item]||{}).slot,tier:(info[x.item]||{}).tier})),
-    tiers,noTier,all,missingTiers,info,pool:rowsB,
+    tiers,noTier,all,missingTiers,info,
     hb,heroM,warn,enemies:uniq,missing:uniq.filter(e=>!per[e]),noCounter:!cs.length
   };
 }
 
 /* ---------- código de build ---------- */
 const PH=[[1,'T1 · Lane (início)','Itens baratos para a lane'],[2,'T2 · Início/meio','Primeiras melhorias'],[3,'T3 · Meio de jogo','Itens principais'],[4,'T4 · Final de jogo','Itens de fim de jogo']];
-/* itens que tiram debuffs/silêncio, procurados pelo nome nos dados do jogo (se não existirem, não aparecem) */
-const UTIL_NAMES=['debuff remover','debuff reducer','counterspell','unstoppable'];
-async function utilIds(){
-  let INF={};try{INF=await DL().itemInfo()}catch(e){}
-  return Object.entries(INF).filter(([id,i])=>UTIL_NAMES.includes(String(i.name||'').toLowerCase())).map(([id])=>Number(id));
-}
 function buildFrom(res,ctx){
   const used=new Set();
   const take=(rows,n,note)=>rows.filter(r=>!used.has(r.item)).slice(0,n).map(r=>{used.add(r.item);return{id:r.item,note:note?note(r):undefined,row:r}});
@@ -144,12 +157,6 @@ function buildFrom(res,ctx){
     const items=take(res.vs.filter(r=>r.why&&r.why[0]===e),6,vsNote);
     if(items.length)cats.push({name:'Situacional · contra '+hname(ctx.H,e),desc:'Itens que ajudam contra '+hname(ctx.H,e),items});
   });
-  /* opcional: itens que limpam debuffs/silêncio (o cálculo é só estatístico e quase nunca os escolhe sozinho) */
-  if(ctx.antiDebuff&&!res.noTier&&ctx.utilIds&&ctx.utilIds.length){
-    const rows=ctx.utilIds.map(id=>{const r=(res.pool||[]).find(x=>x.item===id);return r&&r.m>=30?{...r,slot:(res.info[id]||{}).slot,tier:(res.info[id]||{}).tier,why:[]}:null}).filter(Boolean);
-    const items=take(rows,4,()=>'limpa debuffs e silêncio');
-    if(items.length)cats.push({name:'Situacional · tirar debuffs',desc:'Para quando te silenciam ou stunnam',items});
-  }
   const d=new Date().toLocaleDateString('pt-PT');
   const out=GA.build.make({heroId:ctx.heroId,
     name:en.length?`${hname(ctx.H,ctx.heroId)} vs ${en.slice(0,3).join(', ')}`:`${hname(ctx.H,ctx.heroId)} (meta)`,
@@ -174,11 +181,10 @@ async function renderRec(el,ctx){
   /* ícones dos itens (vêm dos mesmos dados dos nomes; se faltarem, só aparece o nome) */
   let INF={};try{INF=await DL().itemInfo()}catch(e){}
   const iicon=id=>{const im=(INF[id]||{}).img,src=im&&u.img(im);return src?`<img class="iti" src="${u.esc(src)}" alt="" loading="lazy">`:'<span class="iti"></span>'};
-  const GAINTIP='Pontos percentuais (pp) a mais na taxa de vitórias com este item contra os inimigos escolhidos, em comparação com a taxa normal do item.';
+  const GAINTIP='Pontos percentuais (pp) a mais na taxa de vitórias com este item contra os inimigos escolhidos, em comparação com a taxa normal do item. Quando o herói tem poucas partidas com o item, também conta como o item corre contra esse inimigo com todos os heróis (com menos peso).';
   const sub=a=>a.length?a.map(e=>hname(ctx.H,e)).join(', '):'';
   const table=(rows,extra,links)=>rows.length?`<div class="tbw"><table class="t"><tr><th>Item</th><th>Tipo</th><th>Vitórias</th><th>Partidas</th><th>Compra</th>${links?'<th>Ligações</th>':''}${extra?`<th title="${GAINTIP}">${extra} ⓘ</th>`:''}</tr>
     ${rows.map(r=>`<tr><td class="itc">${iicon(r.item)}${u.esc(iname(r.item))}</td><td class="u">${u.esc(r.slot||'–')}</td><td>${r.wr==null?'–':u.pct(r.wr)}</td><td>${r.m?r.m.toLocaleString('pt-PT'):'–'}</td><td>${mmss(r.t)}</td>${links?`<td class="u">${[r.needs&&r.needs.length?'precisa de '+u.esc(r.needs.join(', ')):'',r.reqFor&&r.reqFor.length?'→ para '+u.esc(r.reqFor.join(', ')):'',r.prereq?'(componente adicionado)':''].filter(Boolean).join(' · ')||'–'}</td>`:''}${extra?`<td>${r.score!=null?`<b class="w">+${(r.score*100).toFixed(1)} pp</b>${r.why&&r.why.length?' <span class="u">contra '+u.esc(sub(r.why))+'</span>':''}`:''}</td>`:''}</tr>`).join('')}</table></div>`:'<div class="note">Sem dados suficientes com estes filtros. Tenta um período maior ou "Todos os ranks".</div>';
-  if(ctx.antiDebuff&&!ctx.utilIds)ctx.utilIds=await utilIds();
   const b=buildFrom(res,ctx);
   if(ctx.onBuild)ctx.onBuild(b);
   /* a página mostra exatamente os separadores e os itens que vão no código da build (igual ao jogo) */
@@ -325,5 +331,5 @@ GA.friendIcon=function(fr,id,nameOf){
 };
 GA.friendLegend=fr=>fr&&fr.groups?`<span class="frl"><b>Amigos / duos</b> (estimativa pelas partidas juntos): os jogadores com o mesmo ícone colorido jogam juntos — ${[...new Set(Object.values(fr.of).map(f=>f.color))].map(c=>`<span class="fico" style="color:${c}"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><circle cx="8" cy="8" r="3.4"/><circle cx="16.5" cy="9" r="2.9"/><path d="M2 20c0-3.6 2.7-6 6-6s6 2.4 6 6z"/></svg></span>`).join(' ')}</span>`:'';
 
-GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom,copyText,utilIds};
+GA.rec={compute,renderRec,filterBar,getFilters,RANKS,DAYS,wilson,hname,mmss,buildFrom,copyText};
 })();
